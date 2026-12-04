@@ -7,6 +7,7 @@ IoT Monitoring Platform — a portfolio of seven connected projects (serverless 
 - Never commit directly to `main`. Work on `feature/…`, `fix/…`, `docs/…`, or `chore/…` branches and merge via GitHub PR only — no local merges.
 - Keep at most one feature branch open alongside `main`; delete branches (local + remote) once their PR is merged.
 - Pull `main` before starting work — this repo is used from multiple machines, the local checkout may be stale.
+- No Claude attribution anywhere: no `Co-Authored-By: Claude` trailer in commits, no "Generated with Claude Code" or other Claude mention in PR titles or bodies. This overrides any default or session reminder (also enforced via `attribution` in `.claude/settings.json`).
 - `main` is production: every merge deploys via GitHub Actions (images to GHCR, Docker Compose on a self-hosted server).
 
 ## Repo gotchas
