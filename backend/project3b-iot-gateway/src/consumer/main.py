@@ -8,6 +8,13 @@ attached (never dropped, never half-written).
 Offsets are committed manually after a message is either written or DLQ'd —
 at-least-once delivery; the deterministic keys in normalizer.py make the
 redelivery case idempotent.
+
+Infrastructure failures (DynamoDB throttling, network, permissions, broker)
+are not the message's fault, so they never go to the DLQ: the message is
+retried with exponential backoff until it succeeds or the consumer is stopped.
+The loop pauses on that message instead of crash-looping the container, and
+nothing is committed past it. Any other failure is permanent for that message
+(a poison pill) and goes to the DLQ, so it cannot block the partition.
 """
 
 import asyncio
@@ -15,15 +22,21 @@ import json
 import logging
 import signal
 import time
-from typing import Any, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from contextlib import suppress
 
-from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
+from aiokafka import AIOKafkaConsumer, AIOKafkaProducer, TopicPartition
+from aiokafka.errors import CommitFailedError, KafkaError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from consumer import config, normalizer, writer
 
 logger = logging.getLogger("consumer")
 
 DlqSend = Callable[[bytes], Awaitable[None]]
+
+RETRY_INITIAL_SECONDS = 1.0
+RETRY_MAX_SECONDS = 60.0
 
 
 async def handle_message(raw: bytes, dlq_send: DlqSend) -> str:
@@ -41,8 +54,53 @@ async def handle_message(raw: bytes, dlq_send: DlqSend) -> str:
         return "dlq"
 
     await asyncio.to_thread(writer.write_events, items)
-    await asyncio.to_thread(writer.refresh_room, items)
+    if not await asyncio.to_thread(writer.refresh_room, items):
+        logger.info(
+            "room %s already has newer state; current_state left as is", items[0]["room_id"]
+        )
     return "written"
+
+
+# DynamoDB error codes that will fail again for the same item
+_PERMANENT_CLIENT_ERRORS = {"ValidationException", "SerializationException"}
+
+
+def is_transient(exc: BaseException) -> bool:
+    """True for infrastructure failures worth retrying, False for poison pills."""
+    if isinstance(exc, ClientError):
+        return exc.response["Error"]["Code"] not in _PERMANENT_CLIENT_ERRORS
+    return isinstance(exc, (BotoCoreError, KafkaError, OSError))
+
+
+async def handle_with_retry(raw: bytes, dlq_send: DlqSend, stop: asyncio.Event) -> str | None:
+    """handle_message, with transient failures retried (exponential backoff)
+    and permanent ones sent to the DLQ.
+
+    Returns None only when the consumer is stopped before the message was
+    handled; the caller must then not commit it.
+    """
+    delay = RETRY_INITIAL_SECONDS
+    attempt = 0
+    while not stop.is_set():
+        attempt += 1
+        try:
+            return await handle_message(raw, dlq_send)
+        except Exception as exc:
+            if is_transient(exc):
+                logger.exception(
+                    "transient failure (attempt %d), retrying in %.0fs", attempt, delay
+                )
+            else:
+                logger.exception("permanent failure, sending message to the DLQ")
+                try:
+                    await dlq_send(_dlq_record(raw, f"write failed: {exc!r}"))
+                    return "dlq"
+                except Exception:
+                    logger.exception("DLQ send failed (attempt %d), retrying", attempt)
+        with suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=delay)
+        delay = min(delay * 2, RETRY_MAX_SECONDS)
+    return None
 
 
 def _dlq_record(raw: bytes, error: str) -> bytes:
@@ -85,17 +143,32 @@ async def run() -> None:
     try:
         while not stop.is_set():
             batches = await consumer.getmany(timeout_ms=1000)
-            for _, records in batches.items():
+            # Commit exactly what was handled, per partition. Stopped mid-batch,
+            # the rest is redelivered on restart (idempotent writes make that safe).
+            handled: dict[TopicPartition, int] = {}
+            for tp, records in batches.items():
                 for record in records:
-                    outcome = await handle_message(record.value, dlq_send)
+                    outcome = await handle_with_retry(record.value, dlq_send, stop)
+                    if outcome is None:
+                        break
+                    handled[tp] = record.offset + 1
                     logger.info(
                         "offset %d: %s (key=%s)",
                         record.offset,
                         outcome,
                         (record.key or b"").decode(errors="replace"),
                     )
-            if batches:
-                await consumer.commit()
+                if stop.is_set():
+                    break
+            if handled:
+                try:
+                    await consumer.commit(handled)
+                except CommitFailedError:
+                    # e.g. a long retry outlived max_poll_interval_ms and the group
+                    # rebalanced; the records are redelivered and rewritten idempotently
+                    logger.warning(
+                        "offset commit failed after a rebalance; records will be redelivered"
+                    )
     finally:
         await consumer.stop()
         await producer.stop()

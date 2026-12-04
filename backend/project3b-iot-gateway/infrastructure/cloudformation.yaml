@@ -90,10 +90,13 @@ Resources:
               - dynamodb:PutItem
             Resource:
               - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Environment}-SensorEvents'
+          # Conditional writes only — PutItem creates a missing room
+          # (attribute_not_exists), UpdateItem sets sensor values; the consumer
+          # never reads or replaces an existing room (1b owns status/alerts)
           - Effect: Allow
             Action:
-              - dynamodb:GetItem
               - dynamodb:PutItem
+              - dynamodb:UpdateItem
             Resource:
               - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Environment}-RoomStatus'
 

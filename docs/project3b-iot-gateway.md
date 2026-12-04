@@ -173,19 +173,28 @@ Get current device status and rate limit info. Requires a Bearer token.
 is replaced by the Kafka topic, and rate-limit state lives in the gateway:
 - PK: `device_id` (String)
 - Attributes: `device_type`, `api_key_hash`, `status` (registered/online/offline/suspended), `metadata` (Map), `registered_at`, `last_seen`
+- `status` is stored as registered, online or suspended. `offline` is derived on
+  read: an online device whose `last_seen` is older than `OFFLINE_AFTER_SECONDS`
+  (default 300) is reported as offline. `last_seen` is refreshed at auth and,
+  on the message path, once per device-cache period (30 s).
+- Suspension is set directly in the table (no admin endpoint, by design). Status
+  writes are conditional on the device not being suspended.
 
 ## Infrastructure
 
 Provisioned via CloudFormation
 ([`infrastructure/cloudformation.yaml`](../backend/project3b-iot-gateway/infrastructure/cloudformation.yaml)),
 deployed by the `deploy-project3-infra.yml` GitHub Actions workflow: the
-`p3-prod-Devices` table plus a least-privilege IAM user (`iot-gateway-app`,
-GetItem/PutItem/UpdateItem on that table only). See the
+`p3-prod-Devices` table plus two least-privilege IAM users: `iot-gateway-app`
+(GetItem/PutItem/UpdateItem on that table only) and `iot-gateway-consumer`
+(PutItem on SensorEvents, conditional PutItem/UpdateItem on RoomStatus). See the
 [infrastructure README](../backend/project3b-iot-gateway/infrastructure/README.md)
 for deploy, access-key rotation, and destroy procedures.
 
-Runtime containers (Redpanda + gateway) are defined in the root
-`docker-compose.prod.yml` and run permanently on acer-server.
+Runtime containers (Redpanda, gateway, consumer) are defined in the root
+`docker-compose.prod.yml` and run permanently on acer-server. The gateway and
+consumer wait for a healthy Redpanda; the gateway additionally reconnects its
+producer in the background, so a broker restart never needs a gateway restart.
 
 ## Rate Limiting
 
@@ -194,7 +203,8 @@ Runtime containers (Redpanda + gateway) are defined in the root
 - Exceeded limit → 429 Too Many Requests
 - Documented limitation: in-memory state means single-instance only — scaling
   out would move this to a shared store (the 3a design shows the DynamoDB
-  equivalent)
+  equivalent). This also rules out several uvicorn workers in one container:
+  each worker would keep its own limits
 
 ## Security
 

@@ -20,6 +20,10 @@ JWT_EXPIRY_SECONDS = int(os.getenv("JWT_EXPIRY_SECONDS", "3600"))
 
 MAX_PAYLOAD_FIELDS = int(os.getenv("MAX_PAYLOAD_FIELDS", "20"))
 DEVICE_CACHE_TTL_SECONDS = float(os.getenv("DEVICE_CACHE_TTL_SECONDS", "30"))
+# A device that has not been seen for this long is reported as offline
+OFFLINE_AFTER_SECONDS = int(os.getenv("OFFLINE_AFTER_SECONDS", "300"))
+# Delay between attempts to (re)connect the Kafka producer
+KAFKA_RECONNECT_SECONDS = float(os.getenv("KAFKA_RECONNECT_SECONDS", "5"))
 
 RATE_LIMITS_PATH = Path(
     os.getenv("RATE_LIMITS_PATH", str(Path(__file__).parents[2] / "config" / "rate_limits.yml"))

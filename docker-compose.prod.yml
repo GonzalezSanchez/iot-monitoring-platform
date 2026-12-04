@@ -55,6 +55,11 @@ services:
       - "9092"
     volumes:
       - redpanda_data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health --exit-when-healthy || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
     restart: unless-stopped
 
   gateway:
@@ -62,7 +67,8 @@ services:
     env_file:
       - ./backend/project3b-iot-gateway/.env.prod
     depends_on:
-      - redpanda
+      redpanda:
+        condition: service_healthy
     expose:
       - "8002"
     restart: unless-stopped
@@ -75,7 +81,8 @@ services:
     env_file:
       - ./backend/project3b-iot-gateway/.env.consumer.prod
     depends_on:
-      - redpanda
+      redpanda:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:

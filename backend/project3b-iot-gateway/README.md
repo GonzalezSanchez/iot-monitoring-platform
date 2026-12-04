@@ -50,7 +50,12 @@ bcrypt + `python-jose` (HS256) · pytest + moto + mypy · locust · CloudFormati
   type in [`config/rate_limits.yml`](config/rate_limits.yml), 429 when exceeded
   (in-memory: documented single-instance limitation)
 - **Fail closed** — broker unavailable → 503; no `JWT_SECRET` → the gateway
-  refuses to start
+  refuses to start. A broker that is still booting does not block startup: the
+  producer reconnects in the background and `/messages` serves as soon as it is up
+- **Suspension** — `status=suspended` in the Devices table blocks auth and
+  messages. The message path caches devices for 30 s, so a suspension takes
+  effect within that window; status updates are conditional, so a suspension is
+  never overwritten with `online`
 - **Least-privilege IAM** — the gateway user can only touch the Devices table,
   the consumer user only the contract tables
   (see [infrastructure/README.md](infrastructure/README.md))
@@ -65,6 +70,23 @@ safe. Anything that cannot be normalised — malformed payloads, unknown room
 mappings — goes to `sensor-events.dlq` with the original message and the error
 attached: never dropped, never half-written (the streaming twin of project 2c's
 quarantine table).
+
+Infrastructure failures (DynamoDB throttling, network, permissions) are not the
+message's fault, so they never go to the DLQ: the consumer retries the message
+with exponential backoff (up to 60 s between attempts) and commits nothing past
+it. Any other write failure is permanent for that message and goes to the DLQ,
+so one poison message cannot block its partition. The room refresh uses
+conditional writes only: it creates a missing room in one put, and otherwise
+changes just the sensor values and `last_update`, never project 1b's `status`
+or `alert_count_24h`. `last_update` is stored as fixed-width UTC, so an older
+reading never rolls a room back, whatever timestamp format the device used.
+
+The gateway's `received_at` on each topic message has millisecond precision
+(`2026-12-04T10:00:00.123Z`), so ingestion latency can be measured downstream.
+
+The gateway must run as a **single process** (one uvicorn worker): the rate
+limiter and the device cache are in-memory, so several workers would each
+enforce their own limits.
 
 ## Run locally
 
@@ -137,10 +159,10 @@ for deploy, key rotation, and destroy.
 ```
 project3b-iot-gateway/
 ├── src/
-│   ├── gateway/           # FastAPI app: register/auth/messages/status/health
+│   ├── gateway/           # FastAPI app: thin routes (main.py), rules (services.py)
 │   ├── consumer/          # normalizer: Kafka → shared contract + DLQ
 │   └── common/            # request/response models (shared contract surface)
-├── tests/                 # 36 tests — API, security, rate limiter, consumer contract
+├── tests/                 # 53 tests — API, services, security, rate limiter, consumer
 ├── scripts/simulate_device.py
 ├── loadtest/locustfile.py
 ├── infrastructure/        # CloudFormation + deploy/destroy README

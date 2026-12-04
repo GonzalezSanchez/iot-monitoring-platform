@@ -10,6 +10,7 @@ redelivering the same gateway message produces byte-identical items (DynamoDB
 put_item then overwrites instead of duplicating).
 """
 
+import math
 import uuid
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -62,6 +63,8 @@ def normalize(event: Dict[str, Any]) -> List[Dict[str, Any]]:
             value = float(value)
         if not isinstance(value, (int, float)):
             raise NormalizationError(f"malformed: non-numeric value for '{sensor_type}'")
+        if not math.isfinite(value):
+            raise NormalizationError(f"malformed: non-finite value for '{sensor_type}'")
         items.append(
             {
                 "room_id": room_id,
