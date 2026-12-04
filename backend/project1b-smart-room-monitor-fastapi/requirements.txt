@@ -12,7 +12,7 @@ mcp<2.0.0
 # OpenTelemetry — auto-instrumentation + OTLP gRPC exporter.
 # Pinned: opentelemetry-api 1.46 breaks FastAPI 0.165's built-in telemetry
 # (get_logger became keyword-only). Bump together with fastapi, not alone.
-opentelemetry-distro==0.66b0
-opentelemetry-api==1.45.0
-opentelemetry-sdk==1.45.0
-opentelemetry-exporter-otlp-proto-grpc==1.45.0
+opentelemetry-distro==0.66b3
+opentelemetry-api==1.45.3
+opentelemetry-sdk==1.45.3
+opentelemetry-exporter-otlp-proto-grpc==1.45.3
