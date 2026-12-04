@@ -18,6 +18,8 @@ IoT Monitoring Platform — a portfolio of seven connected projects (serverless 
 
 - Python 3.11. ruff (line length 100, rules E/F/I/UP) and mypy with `disallow_untyped_defs` run in CI and pre-commit.
 - Dependencies: pip with pinned `requirements.txt` / `requirements-dev.txt` per project. Not uv, not poetry — don't migrate.
+  - **Every line is an exact `==` pin** — no bare names, no `>=`, `<`, or `~=`. An unpinned dependency means every CI run and image build can pull a new release; this has already broken CI (e.g. FastAPI 0.165 + opentelemetry-api 1.46 in project 1b, 2026-12-04).
+  - When adding or touching a requirements file, pin anything unpinned you see in it. Bump versions deliberately in one PR, keep coupled packages in step (FastAPI ↔ OpenTelemetry, the OpenTelemetry family together), and run the tests against a clean install of the new pins.
 - FastAPI services follow models → services → repositories layering; no business logic in route handlers.
 - DynamoDB writes: convert floats to `Decimal`, and let tests assert the *type* (`Decimal("22.5") == 22.5` is true, so equality alone misses regressions).
 - All documentation is in English. Public docs live in each project's `README.md`; component details (deploy/destroy, Terraform) in sub-READMEs like `infrastructure/README.md`.
