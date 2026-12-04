@@ -12,9 +12,11 @@ Each user gets exactly the operations its service performs, nothing else:
 
 - `iot-gateway-app` — `GetItem`/`PutItem`/`UpdateItem` on the Devices table
   (what `src/gateway/repository.py` does)
-- `iot-gateway-consumer` — `PutItem` on `prod-SensorEvents`, `GetItem`/`PutItem`
-  on `prod-RoomStatus` (what `src/consumer/writer.py` does). The contract
-  tables are owned by project 1b's stack; this template only grants access.
+- `iot-gateway-consumer` — `PutItem` on `prod-SensorEvents`, `PutItem`/`UpdateItem`
+  on `prod-RoomStatus` (what `src/consumer/writer.py` does: a conditional put
+  that only creates missing rooms, and targeted conditional updates that never
+  replace an existing room item). The contract tables are
+  owned by project 1b's stack; this template only grants access.
 
 The two users are deliberately separate: the gateway cannot touch the contract
 tables, the consumer cannot touch Devices.

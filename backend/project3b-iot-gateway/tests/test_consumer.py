@@ -156,3 +156,176 @@ def test_dlq_record_carries_consumer_group():
     record = json.loads(_dlq_record(b"broken", "some reason"))
     assert record["consumer_group"] == consumer_config.CONSUMER_GROUP
     assert record["failed_at"]
+
+
+# ---------------------------------------------------------------------------
+# 5. RoomStatus refresh never clobbers other writers or rolls back
+# ---------------------------------------------------------------------------
+
+
+async def test_room_refresh_keeps_fields_owned_by_1b(contract_tables):
+    _, rooms = contract_tables
+    rooms.put_item(
+        Item={
+            "room_id": "room-101",
+            "name": "Lab",
+            "status": "alert",
+            "alert_count_24h": 3,
+            "current_state": {"occupancy": 4},
+            "last_update": "2026-07-06T19:00:00+00:00",
+        }
+    )
+
+    await handle_message(json.dumps(gateway_message()).encode(), FakeDlq())
+
+    room = rooms.get_item(Key={"room_id": "room-101"})["Item"]
+    assert room["name"] == "Lab"
+    assert room["status"] == "alert"
+    assert room["alert_count_24h"] == 3
+    assert room["current_state"] == {
+        "occupancy": 4,  # untouched sensor kept
+        "temperature": Decimal("21.5"),
+        "humidity": Decimal("48"),
+    }
+    assert isinstance(room["current_state"]["temperature"], Decimal)
+
+
+async def test_older_message_does_not_roll_room_state_back(contract_tables):
+    _, rooms = contract_tables
+    newer = gateway_message(payload={"temperature": 25.0}, timestamp="2026-07-06T21:00:00+00:00")
+    older = gateway_message(
+        message_id="0a0a0a0a-0000-4000-8000-000000000000",
+        payload={"temperature": 18.0},
+        timestamp="2026-07-06T20:00:00+00:00",
+    )
+
+    assert await handle_message(json.dumps(newer).encode(), FakeDlq()) == "written"
+    assert await handle_message(json.dumps(older).encode(), FakeDlq()) == "written"
+
+    room = rooms.get_item(Key={"room_id": "room-101"})["Item"]
+    assert room["current_state"]["temperature"] == Decimal("25.0")
+    assert room["last_update"] == "2026-07-06T21:00:00.000000+00:00"
+
+
+@pytest.mark.parametrize(
+    "stored, incoming, applied",
+    [
+        # same instant written by 1b without microseconds: a later 3b reading wins
+        ("2026-07-06T20:00:00+00:00", "2026-07-06T20:00:00.5+00:00", True),
+        # "Z" sorts above "+" as a string; compared as time the reading is newer
+        ("2026-07-06T20:00:00Z", "2026-07-06T20:00:01+00:00", True),
+        # 21:00+02:00 is 19:00 UTC: older, although its string looks newer
+        ("2026-07-06T20:00:00.000000+00:00", "2026-07-06T21:00:00+02:00", False),
+    ],
+)
+async def test_room_refresh_compares_time_not_strings(contract_tables, stored, incoming, applied):
+    from consumer import writer
+
+    _, rooms = contract_tables
+    rooms.put_item(
+        Item={
+            "room_id": "room-101",
+            "current_state": {"temperature": Decimal("20")},
+            "last_update": writer.utc_fixed(stored),
+        }
+    )
+
+    msg = gateway_message(payload={"temperature": 30.0}, timestamp=incoming)
+    await handle_message(json.dumps(msg).encode(), FakeDlq())
+
+    room = rooms.get_item(Key={"room_id": "room-101"})["Item"]
+    expected = Decimal("30.0") if applied else Decimal("20")
+    assert room["current_state"]["temperature"] == expected
+
+
+def test_non_finite_value_is_rejected():
+    with pytest.raises(normalizer.NormalizationError, match="non-finite"):
+        normalizer.normalize(gateway_message(payload={"temperature": float("nan")}))
+
+
+# ---------------------------------------------------------------------------
+# 6. Infrastructure failures are retried, never DLQ'd, never crash the loop
+# ---------------------------------------------------------------------------
+
+
+def _client_error(code):
+    from botocore.exceptions import ClientError
+
+    return ClientError({"Error": {"Code": code, "Message": code}}, "PutItem")
+
+
+async def test_transient_write_failure_is_retried_not_dlqd(contract_tables, monkeypatch):
+    import asyncio
+
+    from consumer import main as consumer_main
+    from consumer import writer
+
+    monkeypatch.setattr(consumer_main, "RETRY_INITIAL_SECONDS", 0.001)
+    real_write = writer.write_events
+    calls = {"n": 0}
+
+    def flaky_write(items):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise _client_error("ProvisionedThroughputExceededException")
+        real_write(items)
+
+    monkeypatch.setattr(writer, "write_events", flaky_write)
+    dlq = FakeDlq()
+
+    outcome = await consumer_main.handle_with_retry(
+        json.dumps(gateway_message()).encode(), dlq, asyncio.Event()
+    )
+
+    assert outcome == "written"
+    assert calls["n"] == 3
+    assert dlq.records == []
+
+
+async def test_retry_gives_up_only_when_stopped(monkeypatch):
+    import asyncio
+
+    from consumer import main as consumer_main
+    from consumer import writer
+
+    monkeypatch.setattr(consumer_main, "RETRY_INITIAL_SECONDS", 0.001)
+
+    def always_denied(items):
+        raise _client_error("AccessDeniedException")  # e.g. IAM not deployed yet
+
+    monkeypatch.setattr(writer, "write_events", always_denied)
+    stop = asyncio.Event()
+    dlq = FakeDlq()
+    task = asyncio.create_task(
+        consumer_main.handle_with_retry(json.dumps(gateway_message()).encode(), dlq, stop)
+    )
+    await asyncio.sleep(0.05)
+    assert not task.done()  # still retrying, not crashed
+    stop.set()
+    assert await task is None  # caller must not commit
+    assert dlq.records == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [_client_error("ValidationException"), KeyError("current_state")],
+)
+async def test_permanent_write_failure_goes_to_dlq(monkeypatch, error):
+    import asyncio
+
+    from consumer import main as consumer_main
+    from consumer import writer
+
+    def broken_write(items):
+        raise error
+
+    monkeypatch.setattr(writer, "write_events", broken_write)
+    dlq = FakeDlq()
+    raw = json.dumps(gateway_message()).encode()
+
+    outcome = await consumer_main.handle_with_retry(raw, dlq, asyncio.Event())
+
+    assert outcome == "dlq"
+    record = json.loads(dlq.records[0])
+    assert record["error"].startswith("write failed")
+    assert record["original"] == raw.decode()

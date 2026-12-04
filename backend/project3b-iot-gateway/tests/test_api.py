@@ -133,7 +133,7 @@ def test_message_oversized_payload_is_422(client):
 def test_rate_limit_blocks_one_device_not_another(client, monkeypatch):
     from gateway.rate_limiter import RateLimiter
 
-    client.app.state.limiter = RateLimiter(default_per_minute=2, per_type={})
+    client.service.limiter = RateLimiter(default_per_minute=2, per_type={})
 
     key_a = register_device(client, "sensor-a")
     key_b = register_device(client, "sensor-b")
@@ -154,7 +154,7 @@ def test_rate_limit_blocks_one_device_not_another(client, monkeypatch):
 def test_message_when_kafka_down_is_503(client):
     api_key = register_device(client)
     token = auth_device(client, "sensor-001", api_key)
-    client.app.state.producer = None
+    client.service.producer = None
     resp = client.post("/messages", json=MSG, headers={"Authorization": f"Bearer {token}"})
     assert resp.status_code == 503
 
@@ -183,3 +183,94 @@ def test_health_reports_kafka_flag(client):
     resp = client.get("/health")
     assert resp.status_code == 200
     assert resp.json()["kafka_connected"] is True  # fake producer injected
+
+
+# --- review fixes: broker errors, suspension, last_seen/offline -------------
+
+
+def _set_device(device_id="sensor-001", **attrs):
+    table = boto3.resource("dynamodb", region_name=config.AWS_REGION).Table(config.DEVICES_TABLE)
+    names = {f"#a{i}": k for i, k in enumerate(attrs)}
+    values = {f":v{i}": v for i, v in enumerate(attrs.values())}
+    table.update_item(
+        Key={"device_id": device_id},
+        UpdateExpression="SET " + ", ".join(f"#a{i} = :v{i}" for i in range(len(attrs))),
+        ExpressionAttributeNames=names,
+        ExpressionAttributeValues=values,
+    )
+
+
+def test_message_when_kafka_send_fails_is_503(client):
+    from aiokafka.errors import KafkaTimeoutError
+
+    api_key = register_device(client)
+    token = auth_device(client, "sensor-001", api_key)
+
+    async def failing_send(topic, value, key=None):
+        raise KafkaTimeoutError()
+
+    client.fake_producer.send_and_wait = failing_send
+    resp = client.post("/messages", json=MSG, headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 503
+
+
+def test_message_from_suspended_device_is_403(client):
+    api_key = register_device(client)
+    token = auth_device(client, "sensor-001", api_key)
+    _suspend()
+    client.service.clear_cache()  # suspension reaches the hot path after the cache TTL
+    resp = client.post("/messages", json=MSG, headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 403
+    assert _stored_item()["status"] == "suspended"  # never overwritten with "online"
+
+
+def test_message_refreshes_last_seen_on_cache_miss(client):
+    api_key = register_device(client)
+    token = auth_device(client, "sensor-001", api_key)
+    _set_device(last_seen="2020-01-01T00:00:00Z")
+    client.service.clear_cache()
+    resp = client.post("/messages", json=MSG, headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 202
+    assert _stored_item()["last_seen"] > "2020-01-01T00:00:00Z"
+
+
+def test_message_received_at_has_millisecond_precision(client):
+    import re
+
+    api_key = register_device(client)
+    token = auth_device(client, "sensor-001", api_key)
+    client.post("/messages", json=MSG, headers={"Authorization": f"Bearer {token}"})
+    event = json.loads(client.fake_producer.sent[0]["value"])
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", event["received_at"])
+
+
+def test_status_reports_offline_when_not_seen_recently(client):
+    api_key = register_device(client)
+    token = auth_device(client, "sensor-001", api_key)
+    _set_device(last_seen="2020-01-01T00:00:00Z")
+    resp = client.get("/devices/sensor-001/status", headers={"Authorization": f"Bearer {token}"})
+    assert resp.json()["status"] == "offline"
+
+
+def test_status_for_deleted_device_is_404(client):
+    api_key = register_device(client)
+    token = auth_device(client, "sensor-001", api_key)
+    boto3.resource("dynamodb", region_name=config.AWS_REGION).Table(
+        config.DEVICES_TABLE
+    ).delete_item(Key={"device_id": "sensor-001"})
+    resp = client.get("/devices/sensor-001/status", headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 404
+
+
+def test_message_too_large_for_kafka_is_422(client):
+    from aiokafka.errors import MessageSizeTooLargeError
+
+    api_key = register_device(client)
+    token = auth_device(client, "sensor-001", api_key)
+
+    async def too_large(topic, value, key=None):
+        raise MessageSizeTooLargeError()
+
+    client.fake_producer.send_and_wait = too_large
+    resp = client.post("/messages", json=MSG, headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 422

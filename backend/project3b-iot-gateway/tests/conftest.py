@@ -48,12 +48,13 @@ def client(monkeypatch):
             raise ConnectionError("no broker in tests")
 
         monkeypatch.setattr("aiokafka.AIOKafkaProducer.start", no_connect)
-        gateway_main._device_cache.clear()
 
         with TestClient(gateway_main.app) as test_client:
             fake = FakeProducer()
-            gateway_main.app.state.producer = fake
+            service = gateway_main.app.state.service
+            service.producer = fake
             test_client.fake_producer = fake
+            test_client.service = service
             yield test_client
 
 
