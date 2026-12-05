@@ -80,13 +80,28 @@ services:
       - "127.0.0.1:8081:8080"
     restart: unless-stopped
 
+  # Idempotent topic creation — see project3b README "Topics". Runs once per
+  # `up` and exits; gateway/consumer wait for it so they never race an
+  # auto-created topic with no explicit partitions/retention.
+  topics-init:
+    image: redpandadata/redpanda:v24.2.7
+    entrypoint: ["/bin/sh", "/scripts/init_topics.sh"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+    volumes:
+      - ./backend/project3b-iot-gateway/scripts/init_topics.sh:/scripts/init_topics.sh:ro
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    restart: "no"
+
   gateway:
     image: ghcr.io/gonzalezsanchez/iot-gateway:latest
     env_file:
       - ./backend/project3b-iot-gateway/.env.prod
     depends_on:
-      redpanda:
-        condition: service_healthy
+      topics-init:
+        condition: service_completed_successfully
     expose:
       - "8002"
     restart: unless-stopped
@@ -99,8 +114,8 @@ services:
     env_file:
       - ./backend/project3b-iot-gateway/.env.consumer.prod
     depends_on:
-      redpanda:
-        condition: service_healthy
+      topics-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
 volumes:

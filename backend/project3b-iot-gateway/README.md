@@ -93,6 +93,25 @@ reading never rolls a room back, whatever timestamp format the device used.
 The gateway's `received_at` on each topic message has millisecond precision
 (`2026-12-04T10:00:00.123Z`), so ingestion latency can be measured downstream.
 
+### Topics
+
+`sensor-events` and `sensor-events.dlq` are created idempotently by the
+`topics-init` one-shot service ([`scripts/init_topics.sh`](scripts/init_topics.sh))
+rather than relying on the broker's auto-create — gateway and consumer both
+wait on it. Current config, pinned explicitly rather than left as broker
+defaults:
+
+| Topic | Partitions | Replicas | Retention |
+|---|---|---|---|
+| `sensor-events` | 1 | 1 | 7 days |
+| `sensor-events.dlq` | 1 | 1 | 7 days |
+
+Partition count is keyed to the current single-broker deployment and must
+not be bumped casually: the message key is `device_id`, so the partition
+count decides how devices hash across partitions and therefore the delivery
+order per device. Changing it requires a deliberate migration, not an edit
+to this script.
+
 The gateway must run as a **single process** (one uvicorn worker): the rate
 limiter and the device cache are in-memory, so several workers would each
 enforce their own limits.
@@ -177,7 +196,7 @@ project3b-iot-gateway/
 │   ├── consumer/          # normalizer: Kafka → shared contract + DLQ
 │   └── common/            # request/response models (shared contract surface)
 ├── tests/                 # 53 tests — API, services, security, rate limiter, consumer
-├── scripts/simulate_device.py
+├── scripts/               # simulate_device.py, init_topics.sh (idempotent topic creation)
 ├── loadtest/locustfile.py
 ├── infrastructure/        # CloudFormation + deploy/destroy README
 ├── config/rate_limits.yml
