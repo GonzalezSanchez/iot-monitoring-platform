@@ -1,10 +1,16 @@
-"""Locust load tests — the three scenarios from docs/project3b-iot-gateway.md.
+"""Locust load tests — the three scenarios from docs/project3b-iot-gateway.md,
+plus an auth-storm check.
 
 Rate limiting is only credible if you can prove it (docs/project3-prd.md §7 3b-3):
 
 1. normal    — steady devices under the limit → everything 202
 2. ratelimit — one device hammering far over the limit → 429 past the threshold
 3. isolation — 1 aggressive device + 9 steady ones → only the aggressor sees 429
+4. authstorm — many devices re-authenticating at once (simulates every device's
+   hourly JWT expiring together) while steady devices keep sending readings.
+   bcrypt (cost 12, ~0.2s) now runs via asyncio.to_thread instead of inline on
+   the event loop (see gateway/services.py) — run this before and after that
+   change and compare the p95 of /messages to see the effect.
 
 Each Locust user is one device: it registers itself on start (fresh ID per run),
 authenticates, and posts readings. A 429 on an aggressive device is a PASS (the
@@ -24,6 +30,12 @@ acceptance run — register/auth fired but no /messages requests were sent).
 
     locust -f loadtest/locustfile.py AggressiveDevice --host http://localhost:8002 \
         --headless -u 1 -r 1 -t 90s
+
+For `authstorm`, run before and after the bcrypt-offload change and compare the
+p95 of `POST /messages [SteadyDevice]` in Locust's stats table:
+
+    locust -f loadtest/locustfile.py --host http://localhost:8002 \
+        --headless -u 10 -r 10 -t 90s --tags authstorm
 """
 
 import random
@@ -82,7 +94,7 @@ class _Device(HttpUser):
                 resp.failure(f"unexpected {resp.status_code}")
 
 
-@tag("normal", "isolation")
+@tag("normal", "isolation", "authstorm")
 class SteadyDevice(_Device):
     """1 request/second — under the 60/min limit, must never see a 429."""
 
@@ -105,3 +117,44 @@ class AggressiveDevice(_Device):
     @task
     def reading(self):
         self.send_reading()
+
+
+@tag("authstorm")
+class AuthStormDevice(_Device):
+    """Re-authenticates on every task instead of sending readings — simulates
+    every device's hourly JWT (config.JWT_EXPIRY_SECONDS) expiring at once.
+    Run alongside SteadyDevice to see whether bcrypt still blocks /messages for
+    other devices while this storm is in flight.
+
+    weight = 9 (same as SteadyDevice): roughly half the simulated devices are
+    re-authenticating concurrently, so several bcrypt calls genuinely overlap —
+    a weight of 1 would mostly show one device looping, not a storm."""
+
+    weight = 9
+    wait_time = constant(0.1)
+
+    def on_start(self):
+        self.device_id = f"loc-{RUN_ID}-{next(_COUNTER):04d}"
+        resp = self.client.post(
+            "/devices/register",
+            json={
+                "device_id": self.device_id,
+                "device_type": self.device_type,
+                "metadata": {"location": f"room-loadtest-{RUN_ID}"},
+            },
+        )
+        resp.raise_for_status()
+        self.api_key = resp.json()["api_key"]
+
+    @task
+    def reauthenticate(self):
+        with self.client.post(
+            f"/devices/{self.device_id}/auth",
+            json={"api_key": self.api_key},
+            catch_response=True,
+            name="/devices/{id}/auth [AuthStormDevice]",
+        ) as resp:
+            if resp.status_code == 200:
+                resp.success()
+            else:
+                resp.failure(f"unexpected {resp.status_code}")

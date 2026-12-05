@@ -59,6 +59,15 @@ bcrypt + `python-jose` (HS256) · pytest + moto + mypy · locust · CloudFormati
 - **Least-privilege IAM** — the gateway user can only touch the Devices table,
   the consumer user only the contract tables
   (see [infrastructure/README.md](infrastructure/README.md))
+- **bcrypt off the event loop** — hashing and verifying API keys (`gateway/security.py`)
+  runs via `asyncio.to_thread`, same as the DynamoDB calls. bcrypt (cost 12) takes
+  ~0.2s; running it inline would block the whole single-process event loop for
+  that long on every register/auth call — noticeable when many devices
+  re-authenticate at once (every hourly JWT expiry). See the `authstorm` Locust
+  scenario below. Note: this shares the same default thread pool as the
+  DynamoDB calls, so a large enough storm can still show up as thread-pool
+  contention rather than a blocked event loop — check the `authstorm` results
+  for that too, not just that the event loop stays responsive.
 
 ## Data contract & DLQ
 
@@ -108,7 +117,7 @@ python scripts/simulate_device.py --gateway http://localhost:8002 \
 
 ## Load testing (locust)
 
-Rate limiting is only credible if you can prove it. Three scenarios in
+Rate limiting is only credible if you can prove it. Scenarios in
 [`loadtest/locustfile.py`](loadtest/locustfile.py):
 
 | Scenario | Setup | Pass criterion |
@@ -116,10 +125,15 @@ Rate limiting is only credible if you can prove it. Three scenarios in
 | `normal` | 10 devices, 1 req/s each | everything 202, no 429s |
 | `ratelimit` | 1 device at ~200 req/min | 429 once past the 60/min threshold |
 | `isolation` | 1 aggressive + 9 steady devices | only the aggressor sees 429s |
+| `authstorm` | many devices re-authenticating + steady devices sending readings | low p95 on `POST /messages [SteadyDevice]` — bcrypt offload (see Security model) keeps it off the event loop |
 
 ```bash
 locust -f loadtest/locustfile.py --host http://localhost:8002 \
     --headless -u 10 -r 10 -t 90s --tags isolation
+
+# auth storm — run before/after the bcrypt-offload change and compare p95
+locust -f loadtest/locustfile.py --host http://localhost:8002 \
+    --headless -u 10 -r 10 -t 90s --tags authstorm
 ```
 
 A 429 on the aggressive device counts as a pass (the limiter doing its job);
