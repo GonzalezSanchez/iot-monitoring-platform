@@ -9,8 +9,10 @@ resource "databricks_sql_endpoint" "main" {
   cluster_size     = "2X-Small"
   max_num_clusters = 1
 
-  # Stop automatically after 30 minutes of inactivity to control costs
-  auto_stop_mins = 30
+  # Stop automatically after 5 minutes of inactivity: serverless cold start is
+  # only a few seconds, so 30 min of idle billing per trigger (dbt run, Power BI
+  # report open, website Lakehouse request) was paying for ~2 DBU of nothing.
+  auto_stop_mins = 5
 
   # Serverless: no cluster management, fastest cold start
   enable_serverless_compute = true

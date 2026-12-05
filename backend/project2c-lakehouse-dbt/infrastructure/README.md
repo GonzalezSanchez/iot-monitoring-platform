@@ -80,6 +80,17 @@ terraform destroy -auto-approve
 | `p2c-dev-storage-credential` | UC storage credential | Links Access Connector to Unity Catalog |
 | `p2c-dev-bronze` / `p2c-dev-metastore` | UC external locations | Separate containers to avoid LOCATION_OVERLAP |
 | `p2c_dev` / `p2c_prod` | UC catalogs | Schemas: bronze, silver, gold |
-| `p2c-dev-warehouse` | SQL Warehouse | 2X-Small serverless, auto-stop 30 min |
+| `p2c-dev-warehouse` | SQL Warehouse | 2X-Small serverless, auto-stop 5 min |
 
 > Azure also creates a managed resource group `databricks-rg-rg-p2c-iot` automatically — this is controlled by Azure, not Terraform.
+
+## SQL Warehouse auto-stop
+
+`auto_stop_mins = 5` (not the Databricks default of 30): a 2X-Small serverless warehouse is billed for the whole idle window after every query, and cold start back up is only a few seconds. At 30 minutes, each dbt run, Power BI report open, or Lakehouse API request on the website was paying for roughly 2 DBU of pure idle time; at 5 minutes that drops to roughly 0.33 DBU. 5 minutes is also the minimum the Databricks UI allows — the REST API (and so Terraform) can go as low as 1 minute, but 5 already captures nearly all the saving.
+
+## Budget alerts
+
+Two separate budgets exist, at different scopes, for a permissions reason: the Terraform service principal (`p2c-sp`) only has Owner on `rg-p2c-iot`, so it cannot create a subscription-level budget.
+
+- **Resource-group level** (`budget.tf`, this repo): `azurerm_consumption_budget_resource_group` on `rg-p2c-iot` only, alerting at 80%/100% of `var.budget_alert_amount`.
+- **Subscription level** (manual, not in Terraform): created once via the Azure portal (Cost Management → Budgets), covering the whole subscription — catches costs outside `rg-p2c-iot` too (e.g. other projects' resources). Not reproducible via `terraform apply`; if it needs recreating, redo it in the portal.
