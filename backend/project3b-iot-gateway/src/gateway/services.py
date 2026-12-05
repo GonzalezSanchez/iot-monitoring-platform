@@ -17,7 +17,6 @@ from datetime import UTC, datetime
 from typing import Any, Protocol, cast
 
 from aiokafka.errors import KafkaError, MessageSizeTooLargeError
-
 from common.models import (
     AuthResponse,
     DeviceStatus,
@@ -27,6 +26,7 @@ from common.models import (
     RegisterRequest,
     RegisterResponse,
 )
+
 from gateway import config, repository, security
 from gateway.rate_limiter import RateLimiter
 
@@ -131,7 +131,7 @@ class GatewayService:
 
     async def register(self, body: RegisterRequest) -> RegisterResponse:
         api_key = security.generate_api_key()
-        api_key_hash = security.hash_api_key(api_key)
+        api_key_hash = await asyncio.to_thread(security.hash_api_key, api_key)
         try:
             await asyncio.to_thread(
                 repository.create_device,
@@ -146,7 +146,9 @@ class GatewayService:
 
     async def authenticate(self, device_id: str, api_key: str) -> AuthResponse:
         device = await asyncio.to_thread(repository.get_device, device_id)
-        if not device or not security.verify_api_key(api_key, device["api_key_hash"]):
+        if not device or not await asyncio.to_thread(
+            security.verify_api_key, api_key, device["api_key_hash"]
+        ):
             raise InvalidCredentials()
         if device["status"] == "suspended":
             raise DeviceSuspended()
