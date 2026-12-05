@@ -19,6 +19,21 @@ services:
       timeout: 5s
       retries: 6
 
+  # Idempotent topic creation — see README "Topics". Runs once per `up` and
+  # exits; gateway/consumer wait for it so they never race an auto-created
+  # topic with no explicit partitions/retention.
+  topics-init:
+    image: redpandadata/redpanda:v24.2.7
+    entrypoint: ["/bin/sh", "/scripts/init_topics.sh"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+    volumes:
+      - ../scripts/init_topics.sh:/scripts/init_topics.sh:ro
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    restart: "no"
+
   gateway:
     build: ..
     env_file: ../.env
@@ -27,8 +42,8 @@ services:
     ports:
       - "8002:8002"
     depends_on:
-      redpanda:
-        condition: service_healthy
+      topics-init:
+        condition: service_completed_successfully
 
   consumer:
     build: ..
@@ -37,5 +52,5 @@ services:
     environment:
       KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
     depends_on:
-      redpanda:
-        condition: service_healthy
+      topics-init:
+        condition: service_completed_successfully
