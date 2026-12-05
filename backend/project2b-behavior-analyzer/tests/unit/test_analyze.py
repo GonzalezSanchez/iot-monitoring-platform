@@ -291,6 +291,15 @@ class TestDetectTemperatureAnomalies:
         assert "z_score" in data
         assert abs(data["z_score"] - 3.0) < 0.01
 
+    def test_room_stats_join_is_broadcast(self, spark, capsys):
+        # Confirms the broadcast() hint actually takes effect, not just that
+        # results are correct — a silently-dropped hint would still pass every
+        # other test here but reintroduce the full shuffle this change removes.
+        temps = [20.0] * 9 + [100.0]
+        df = self._make_room_df(spark, "room-a", temps)
+        detect_temperature_anomalies(df, "job-test").explain()
+        assert "BroadcastHashJoin" in capsys.readouterr().out
+
 
 class TestDetectOccupancyAnomalies:
     def _make_room_df(self, spark, occupancies: list[bool], hour_val: int = 3):
@@ -349,6 +358,12 @@ class TestDetectOccupancyAnomalies:
         hourly_df = compute_hourly_occupancy(df)
         result = detect_occupancy_anomalies(df, hourly_df, "job-test")
         assert result.count() == 0
+
+    def test_hourly_join_is_broadcast(self, spark, capsys):
+        df = self._make_room_df(spark, [False] * 9 + [True])
+        hourly_df = compute_hourly_occupancy(df)
+        detect_occupancy_anomalies(df, hourly_df, "job-test").explain()
+        assert "BroadcastHashJoin" in capsys.readouterr().out
 
 
 class TestMain:

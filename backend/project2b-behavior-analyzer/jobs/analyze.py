@@ -22,9 +22,10 @@ import uuid
 from datetime import datetime
 
 from dotenv import load_dotenv
-from pyspark.sql import DataFrame, SparkSession, Window
+from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.functions import (
     avg,
+    broadcast,
     col,
     collect_list,
     count,
@@ -136,15 +137,35 @@ def detect_temperature_anomalies(df: DataFrame, job_id: str) -> DataFrame:
     Rooms with fewer than MIN_MEASUREMENTS readings or zero stddev are skipped.
     z >= Z_MEDIUM (3) → severity 'medium'
     z >= Z_HIGH  (5) → severity 'high'
-    """
-    window = Window.partitionBy("room_id")
 
-    return (
-        df.withColumn("room_count", count("temperature_c").over(window))
-        .withColumn("room_mean", avg("temperature_c").over(window))
-        .withColumn("room_stddev", stddev_pop("temperature_c").over(window))
+    Room stats are computed by groupBy + agg (one row per room) rather than a
+    Window.partitionBy("room_id"), then broadcast back onto the full df: a
+    window function ships every row through a shuffle keyed on room_id, so a
+    room with disproportionately many readings makes one task do most of the
+    work. groupBy aggregates first (a shuffle over the much smaller per-room
+    result), and the broadcast join needs no shuffle of the full df at all.
+
+    The broadcast assumes room_stats (one row per distinct room_id) stays
+    small — true at O(10^2) rooms; revisit if this job is ever reused at a
+    scale with thousands of rooms. The join is a plain equality on room_id,
+    which is safe here because extract.py's schema makes room_id NOT NULL
+    (StructField("room_id", StringType(), False)) — an inner equality join
+    would otherwise silently drop null-keyed rows that a window function
+    would have kept.
+    """
+    room_stats = (
+        df.groupBy("room_id")
+        .agg(
+            count("temperature_c").alias("room_count"),
+            avg("temperature_c").alias("room_mean"),
+            stddev_pop("temperature_c").alias("room_stddev"),
+        )
         .filter(col("room_count") >= MIN_MEASUREMENTS)
         .filter(col("room_stddev") > 0)
+    )
+
+    return (
+        df.join(broadcast(room_stats), on="room_id", how="inner")
         .withColumn(
             "z_score",
             (col("temperature_c") - col("room_mean")) / col("room_stddev"),
@@ -175,10 +196,14 @@ def detect_occupancy_anomalies(df: DataFrame, hourly_df: DataFrame, job_id: str)
 
     Joins each event with its typical occupancy rate for (room_id, day_of_week, hour).
     occupancy=True but typical rate < OCCUPANCY_ANOMALY_THRESHOLD → unusual_activity (medium).
+
+    hourly_df has one row per (room_id, day_of_week, hour) — tiny compared to
+    the event stream — so broadcasting it avoids shuffling the full df. Stays
+    small at O(10^2) rooms x 7 x 24; revisit at a much larger room count.
     """
     df_with_time = df.withColumn("hour", hour("ts")).withColumn("day_of_week", dayofweek("ts"))
     return (
-        df_with_time.join(hourly_df, on=["room_id", "day_of_week", "hour"], how="inner")
+        df_with_time.join(broadcast(hourly_df), on=["room_id", "day_of_week", "hour"], how="inner")
         .filter(col("occupancy"))
         .filter(col("occupancy_rate") < OCCUPANCY_ANOMALY_THRESHOLD)
         .select(
@@ -272,8 +297,10 @@ def main() -> None:
         return
 
     job_id = str(uuid.uuid4())
-    period_start = df.agg(spark_min("ts")).collect()[0][0]
-    period_end = df.agg(spark_max("ts")).collect()[0][0]
+    period_row = df.agg(
+        spark_min("ts").alias("period_start"), spark_max("ts").alias("period_end")
+    ).collect()[0]
+    period_start, period_end = period_row["period_start"], period_row["period_end"]
 
     # Occupancy schedule
     hourly_df = compute_hourly_occupancy(df)
