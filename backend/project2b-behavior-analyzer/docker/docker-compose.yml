@@ -62,6 +62,10 @@ services:
       # Java / Spark
       JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
       SPARK_MASTER: local[2]
+      # Event log for the spark-history service below — a subdirectory of the
+      # existing airflow_logs volume (already writable by this user) rather
+      # than a new volume, to avoid a fresh mountpoint needing its own chown.
+      SPARK_EVENT_LOG_DIR: file:/opt/airflow/logs/spark-events
       # PostgreSQL — DB_HOST overridden: inside Docker the service name is 'postgres'
       DB_HOST: postgres
       DB_PORT: ${DB_PORT:-5432}
@@ -89,6 +93,25 @@ services:
       - airflow_logs:/opt/airflow/logs
       - spark_jars:/home/airflow/.ivy2
     command: standalone
+
+  # Spark History Server — reads the event logs the airflow service writes to
+  # the same airflow_logs volume (SPARK_EVENT_LOG_DIR above). Local-only: bound
+  # to 127.0.0.1, open via an SSH tunnel rather than a public endpoint.
+  spark-history:
+    image: apache/spark:4.1.1-scala2.13-java17-python3-ubuntu
+    restart: unless-stopped
+    # Spark's event-log writer creates each run's directory as airflow:root,
+    # mode 0770 — group-readable only. Join the root group (default image
+    # user is spark:spark, not in root) so this container can actually read
+    # them; verified against a real event log, plain uid 185 gets EACCES.
+    user: "185:0"
+    environment:
+      SPARK_HISTORY_OPTS: -Dspark.history.fs.logDirectory=file:/opt/airflow/logs/spark-events
+    volumes:
+      - airflow_logs:/opt/airflow/logs
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.history.HistoryServer"]
+    ports:
+      - "127.0.0.1:18080:18080"
 
 volumes:
   postgres_data:

@@ -22,6 +22,7 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.functions import col, month, year
 
 from jobs.metrics import init_meter, shutdown
+from jobs.spark_session import with_event_log
 
 load_dotenv()
 
@@ -70,13 +71,12 @@ def write_processed(df: DataFrame, s3_path: str) -> None:  # pragma: no cover
 
 
 def build_spark(master: str) -> SparkSession:  # pragma: no cover
-    return (
+    return with_event_log(
         SparkSession.builder.appName("project2b-transform")
         .master(master)
         .config("spark.sql.session.timeZone", "UTC")
         .config("spark.sql.sources.partitionOverwriteMode", "dynamic")
-        .getOrCreate()
-    )
+    ).getOrCreate()
 
 
 def main() -> None:
