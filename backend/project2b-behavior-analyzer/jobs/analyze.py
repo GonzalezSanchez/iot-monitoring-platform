@@ -47,6 +47,7 @@ from pyspark.sql.functions import (
 from pyspark.sql.types import DoubleType
 
 from jobs.metrics import init_meter, shutdown
+from jobs.spark_session import with_event_log
 
 load_dotenv()
 
@@ -240,12 +241,11 @@ def write_anomalies(df: DataFrame, jdbc_url: str, properties: dict) -> None:  # 
 
 
 def build_spark(master: str) -> SparkSession:  # pragma: no cover
-    return (
+    return with_event_log(
         SparkSession.builder.appName("project2b-analyze")
         .master(master)
         .config("spark.sql.session.timeZone", "UTC")
-        .getOrCreate()
-    )
+    ).getOrCreate()
 
 
 def main() -> None:

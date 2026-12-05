@@ -62,6 +62,24 @@ services:
       retries: 6
     restart: unless-stopped
 
+  # Topic/consumer-group/DLQ inspector for the broker above. Local-only: bound
+  # to 127.0.0.1, open via an SSH tunnel rather than a public endpoint.
+  redpanda-console:
+    image: docker.redpanda.com/redpandadata/console:v3.15.0
+    entrypoint: /bin/sh
+    command: -c 'echo "$$CONSOLE_CONFIG_FILE" > /tmp/config.yml; /app/console'
+    environment:
+      CONFIG_FILEPATH: /tmp/config.yml
+      CONSOLE_CONFIG_FILE: |
+        kafka:
+          brokers: ["redpanda:9092"]
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8081:8080"
+    restart: unless-stopped
+
   gateway:
     image: ghcr.io/gonzalezsanchez/iot-gateway:latest
     env_file:
