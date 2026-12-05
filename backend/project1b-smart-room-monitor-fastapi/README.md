@@ -63,6 +63,14 @@ Interactive docs available at `http://localhost:8000/docs` when running locally.
 | Humidity | > 70% or < 30% | >= 80% or <= 20% |
 | Occupancy | > 20 people | >= 30 people |
 
+### Lakehouse caching
+
+`/lakehouse/summary`, `/lakehouse/anomalies`, and `/lakehouse/rooms` read from the Azure Databricks SQL Warehouse (project 2c). These routes are public with no rate limit, and the Gold layer they read from only changes when the 2c pipeline runs — rarely. Without a cache, every visitor and every `get_lakehouse_*` MCP tool call (project 4) would risk waking a stopped warehouse (30-60s cold start) and keeping it running.
+
+`services/lakehouse_service.py` puts a thread-safe, in-memory TTL cache in front of `repositories/lakehouse_repository.py`, one entry per function + arguments (e.g. `anomalies:50` and `anomalies:100` are cached separately). Errors are never cached, so a failed warehouse call doesn't poison the cache for later requests.
+
+TTL is 12 hours by default, configurable via `LAKEHOUSE_CACHE_TTL_SECONDS`. The cache is in-memory and per-process — fine for the current single-process deployment, but it would stop being shared if this service ever scaled to multiple instances.
+
 ---
 
 ## Local Setup
