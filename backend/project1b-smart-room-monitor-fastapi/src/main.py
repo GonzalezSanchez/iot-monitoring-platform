@@ -13,10 +13,10 @@ from fastapi_mcp import FastApiMCP
 from models.lakehouse import Anomaly, DimRoom, LakehouseSummary
 from models.room import Room
 from models.sensor_event import SensorEvent
-from repositories import lakehouse_repository
 from repositories.event_repository import EventRepository
 from repositories.room_repository import RoomRepository
 from services.event_service import EventService, EventServiceError
+from services.lakehouse_service import LakehouseService
 
 load_dotenv()
 
@@ -85,6 +85,7 @@ app.add_middleware(
 room_repo = RoomRepository()
 event_repo = EventRepository()
 event_service = EventService(event_repo, room_repo)
+lakehouse_service = LakehouseService()
 
 
 # ---------------------------------------------------------------------------
@@ -218,7 +219,7 @@ def get_lakehouse_summary() -> LakehouseSummary:
     if not _lakehouse_configured():
         raise HTTPException(status_code=503, detail="Lakehouse not configured on this server")
     try:
-        data = lakehouse_repository.get_summary()
+        data = lakehouse_service.get_summary()
         return LakehouseSummary(**data)
     except Exception as e:
         logger.error("Lakehouse summary failed: %s", e)
@@ -238,7 +239,7 @@ def get_lakehouse_anomalies(limit: int = 50) -> List[Anomaly]:
     if not 1 <= limit <= 200:
         raise HTTPException(status_code=400, detail="limit must be between 1 and 200")
     try:
-        rows = lakehouse_repository.get_anomalies(limit=limit)
+        rows = lakehouse_service.get_anomalies(limit=limit)
         return [Anomaly(**r) for r in rows]
     except Exception as e:
         logger.error("Lakehouse anomalies failed: %s", e)
@@ -256,7 +257,7 @@ def get_lakehouse_rooms() -> List[DimRoom]:
     if not _lakehouse_configured():
         raise HTTPException(status_code=503, detail="Lakehouse not configured on this server")
     try:
-        rows = lakehouse_repository.get_rooms()
+        rows = lakehouse_service.get_rooms()
         return [DimRoom(**r) for r in rows]
     except Exception as e:
         logger.error("Lakehouse rooms failed: %s", e)
