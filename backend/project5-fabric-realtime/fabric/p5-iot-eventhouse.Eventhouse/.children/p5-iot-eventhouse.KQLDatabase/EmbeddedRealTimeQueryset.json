@@ -12,14 +12,20 @@
     "tabs": [
       {
         "id": "3ec8340e-439c-4177-9bcd-0815c586a5c3",
-        "content": "//***********************************************************************************************************\n// Here are two articles to help you get started with KQL:\n// KQL reference guide - https://aka.ms/KQLguide\n// SQL - KQL conversions - https://aka.ms/sqlcheatsheet\n//***********************************************************************************************************\n\n// Use \"take\" to view a sample number of records in the table and check the data.\nYOUR_TABLE_HERE\n| take 100\n\n// See how many records are in the table.\nYOUR_TABLE_HERE\n| count\n\n// This query returns the number of ingestions per hour in the given table.\nYOUR_TABLE_HERE\n| summarize IngestionCount = count() by bin(ingestion_time(), 1h)\n\n\n// Raw landing table for the events of the project 3b topic `sensor-events`.\n// Run in the KQL database of the Eventhouse. Safe to run again.\n//\n// The whole message lands in one dynamic column: a changed or extra field can\n// never break ingestion, and parsing happens downstream in an update policy.\n//\n// Streaming ingestion keeps the latency in seconds. The batching policy is the\n// fallback for data that still goes through queued ingestion: 10 seconds\n// instead of the default of minutes.\n.execute database script <|\n.create-merge table raw_sensor_events (event: dynamic)\n.create-or-alter table raw_sensor_events ingestion json mapping \"raw_sensor_events_mapping\" '[{\"column\":\"event\",\"Properties\":{\"Path\":\"$\"}}]'\n.alter table raw_sensor_events policy streamingingestion enable\n.alter table raw_sensor_events policy ingestionbatching '{\"MaximumBatchingTimeSpan\":\"00:00:10\",\"MaximumNumberOfItems\":500,\"MaximumRawDataSizeMB\":100}'\n\n\n",
-        "title": "Tab",
+        "content": "// Raw landing table for the events of the project 3b topic `sensor-events`.\n// Run in the KQL database of the Eventhouse. Safe to run again.\n//\n// The whole message lands in one dynamic column: a changed or extra field can\n// never break ingestion, and parsing happens downstream in an update policy.\n//\n// Streaming ingestion keeps the latency in seconds. The batching policy is the\n// fallback for data that still goes through queued ingestion: 10 seconds\n// instead of the default of minutes.\n.execute database script <|\n.create-merge table raw_sensor_events (event: dynamic)\n.create-or-alter table raw_sensor_events ingestion json mapping \"raw_sensor_events_mapping\" '[{\"column\":\"event\",\"Properties\":{\"Path\":\"$\"}}]'\n.alter table raw_sensor_events policy streamingingestion enable\n.alter table raw_sensor_events policy ingestionbatching '{\"MaximumBatchingTimeSpan\":\"00:00:10\",\"MaximumNumberOfItems\":500,\"MaximumRawDataSizeMB\":100}'\n\n\n",
+        "title": "setup raw table",
         "dataSourceId": "14163b66-6306-4b9a-9af9-fdd98b18ba61"
       },
       {
-        "id": "cabd5dec-1372-4b2c-8da7-1c83c60792bb",
-        "content": "// Use 'take' to view a sample number of records in the table and check the data.\nraw_sensor_events\n| take 100\n\nraw_sensor_events\n| extend ingested_at = ingestion_time(), received_at = todatetime(event.received_at)\n| extend latency_seconds = (ingested_at - received_at) / 1s\n| project ingested_at, received_at, latency_seconds, device_id = tostring(event.device_id), location = tostring(event.location), payload = event.payload\n| top 20 by ingested_at desc",
-        "title": "",
+        "id": "73dcc10a-a090-442c-9c05-f729d91d6fe3",
+        "content": "// Latest events with the time from gateway (received_at) to ingestion.\nraw_sensor_events\n| extend ingested_at = ingestion_time(), received_at = todatetime(event.received_at)\n| extend latency_seconds = (ingested_at - received_at) / 1s\n| project ingested_at, received_at, latency_seconds, device_id = tostring(event.device_id), location = tostring(event.location), payload = event.payload\n| top 20 by ingested_at desc",
+        "title": "latest raw events",
+        "dataSourceId": "14163b66-6306-4b9a-9af9-fdd98b18ba61"
+      },
+      {
+        "id": "82c9cb39-8a83-4919-a4f1-e834309e38b0",
+        "content": "// Number of events and last event per device, ingested in the last day.\nraw_sensor_events\n| where ingestion_time() > ago(1d)\n| summarize event_count = count(), last_received = max(todatetime(event.received_at)) by device_id = tostring(event.device_id)\n| order by last_received desc",
+        "title": "events per device",
         "dataSourceId": "14163b66-6306-4b9a-9af9-fdd98b18ba61"
       }
     ],
