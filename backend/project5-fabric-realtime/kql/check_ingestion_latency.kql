@@ -1,0 +1,7 @@
+// Most recent events, with the time between the gateway (received_at) and the
+// moment the row was ingested into the Eventhouse.
+raw_sensor_events
+| extend ingested_at = ingestion_time(), received_at = todatetime(event.received_at)
+| extend latency_seconds = (ingested_at - received_at) / 1s
+| project ingested_at, received_at, latency_seconds, device_id = tostring(event.device_id), location = tostring(event.location), payload = event.payload
+| top 20 by ingested_at desc
