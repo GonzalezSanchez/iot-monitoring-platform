@@ -9,34 +9,8 @@
   ],
   "destinations": [
     {
-      "id": "9a151baf-9cac-4100-bbf7-779c121c7d40",
-      "name": "raw-sensor-events",
-      "type": "Eventhouse",
-      "properties": {
-        "dataIngestionMode": "DirectIngestion",
-        "workspaceId": "00000000-0000-0000-0000-000000000000",
-        "itemId": "ef9fd7d2-8eea-a8e2-4b80-75e4fd03fe25",
-        "tableName": "",
-        "connectionName": null,
-        "mappingRuleName": null
-      },
-      "inputNodes": [
-        {
-          "name": "p5-iot-sensor-stream-stream"
-        }
-      ],
-      "inputSchemas": [
-        {
-          "name": "p5-iot-sensor-stream-stream",
-          "schema": {
-            "columns": []
-          }
-        }
-      ]
-    },
-    {
       "id": "e522fd23-5cc5-4193-b705-cbc384323cff",
-      "name": "4f3fbc17-b507-4c59-9c76-bb624d42fd3d",
+      "name": "raw-sensor-events",
       "type": "Eventhouse",
       "properties": {
         "dataIngestionMode": "DirectIngestion",
@@ -49,6 +23,76 @@
       "inputNodes": [
         {
           "name": "p5-iot-sensor-stream-stream"
+        }
+      ],
+      "inputSchemas": [
+        {
+          "name": "p5-iot-sensor-stream-stream",
+          "schema": {
+            "columns": [
+              {
+                "name": "schema_version",
+                "type": "BigInt",
+                "fields": null,
+                "items": null
+              },
+              {
+                "name": "message_id",
+                "type": "Nvarchar(max)",
+                "fields": null,
+                "items": null
+              },
+              {
+                "name": "device_id",
+                "type": "Nvarchar(max)",
+                "fields": null,
+                "items": null
+              },
+              {
+                "name": "device_type",
+                "type": "Nvarchar(max)",
+                "fields": null,
+                "items": null
+              },
+              {
+                "name": "location",
+                "type": "Nvarchar(max)",
+                "fields": null,
+                "items": null
+              },
+              {
+                "name": "payload",
+                "type": "Record",
+                "fields": [
+                  {
+                    "name": "temperature",
+                    "type": "Float",
+                    "fields": null,
+                    "items": null
+                  },
+                  {
+                    "name": "humidity",
+                    "type": "BigInt",
+                    "fields": null,
+                    "items": null
+                  }
+                ],
+                "items": null
+              },
+              {
+                "name": "timestamp",
+                "type": "DateTime",
+                "fields": null,
+                "items": null
+              },
+              {
+                "name": "received_at",
+                "type": "DateTime",
+                "fields": null,
+                "items": null
+              }
+            ]
+          }
         }
       ]
     }
