@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "KQLDatabase",
+    "displayName": "p5-iot-eventhouse"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "ef9fd7d2-8eea-a8e2-4b80-75e4fd03fe25"
+  }
+}

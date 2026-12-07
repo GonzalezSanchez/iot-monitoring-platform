@@ -1,0 +1,71 @@
+{
+  "sources": [
+    {
+      "id": "50c5caf1-3002-485a-9d4f-4237636dde10",
+      "name": "p5-redpanda-forwarder",
+      "type": "CustomEndpoint",
+      "properties": {}
+    }
+  ],
+  "destinations": [
+    {
+      "id": "9a151baf-9cac-4100-bbf7-779c121c7d40",
+      "name": "raw-sensor-events",
+      "type": "Eventhouse",
+      "properties": {
+        "dataIngestionMode": "DirectIngestion",
+        "workspaceId": "00000000-0000-0000-0000-000000000000",
+        "itemId": "ef9fd7d2-8eea-a8e2-4b80-75e4fd03fe25",
+        "tableName": "",
+        "connectionName": null,
+        "mappingRuleName": null
+      },
+      "inputNodes": [
+        {
+          "name": "p5-iot-sensor-stream-stream"
+        }
+      ],
+      "inputSchemas": [
+        {
+          "name": "p5-iot-sensor-stream-stream",
+          "schema": {
+            "columns": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "e522fd23-5cc5-4193-b705-cbc384323cff",
+      "name": "4f3fbc17-b507-4c59-9c76-bb624d42fd3d",
+      "type": "Eventhouse",
+      "properties": {
+        "dataIngestionMode": "DirectIngestion",
+        "workspaceId": "00000000-0000-0000-0000-000000000000",
+        "itemId": "ef9fd7d2-8eea-a8e2-4b80-75e4fd03fe25",
+        "tableName": "raw_sensor_events",
+        "connectionName": "raw-sensor-events-conn",
+        "mappingRuleName": "raw_sensor_events_mapping"
+      },
+      "inputNodes": [
+        {
+          "name": "p5-iot-sensor-stream-stream"
+        }
+      ]
+    }
+  ],
+  "streams": [
+    {
+      "id": "095d54f4-ab53-4dd4-bc93-894dfb22d14c",
+      "name": "p5-iot-sensor-stream-stream",
+      "type": "DefaultStream",
+      "properties": {},
+      "inputNodes": [
+        {
+          "name": "p5-redpanda-forwarder"
+        }
+      ]
+    }
+  ],
+  "operators": [],
+  "compatibilityLevel": "1.1"
+}
