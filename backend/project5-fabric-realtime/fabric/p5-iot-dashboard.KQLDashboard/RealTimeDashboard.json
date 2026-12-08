@@ -1,0 +1,113 @@
+{
+  "schema_version": 93,
+  "flavor": "RTDashboard_Regular",
+  "changeDetection": {
+    "kind": "liveUpdates",
+    "minRefreshRate": "30s",
+    "fallbackRefreshRate": "1m",
+    "minRefreshRate_V2": "30s",
+    "minRefreshRate_V3": "30s"
+  },
+  "tiles": [
+    {
+      "id": "7963e268-7453-48ca-910b-463f6ee25316",
+      "title": "Temperature per room (°C)",
+      "visualType": "timechart",
+      "pageId": "c1ab6295-e820-437d-b675-9b74d8deb34e",
+      "layout": {
+        "x": 0,
+        "y": 0,
+        "width": 11,
+        "height": 11
+      },
+      "queryRef": {
+        "kind": "query",
+        "queryId": "4af9b3b2-160e-4655-b541-42b9e2fd2b45"
+      },
+      "visualOptions": {
+        "xColumn": null,
+        "multipleYAxes": {
+          "additional": [],
+          "showMultiplePanels": false,
+          "base": {
+            "horizontalLines": [],
+            "yAxisScale": "linear",
+            "yAxisMaximumValue": null,
+            "yAxisMinimumValue": null,
+            "columns": [],
+            "label": "",
+            "id": "-1"
+          }
+        },
+        "yColumns": null,
+        "seriesColumns": null,
+        "anomalyColumns": null,
+        "map__longitudeColumn": null,
+        "map__latitudeColumn": null,
+        "seriesColors": {},
+        "hideLegend": false,
+        "legendLocation": "bottom",
+        "xColumnTitle": "",
+        "xAxisScale": "linear",
+        "verticalLine": "",
+        "crossFilter": [],
+        "crossFilterDisabled": false,
+        "drillthroughDisabled": false,
+        "forceAxisTicks": false,
+        "drillthrough": [],
+        "selectedDataOnLoad": {
+          "all": true,
+          "limit": 10
+        }
+      }
+    }
+  ],
+  "baseQueries": [],
+  "parameters": [
+    {
+      "kind": "duration",
+      "id": "040e6d3b-85aa-4b24-ad7b-4a3f70a206c3",
+      "displayName": "Time range",
+      "description": "",
+      "beginVariableName": "_startTime",
+      "endVariableName": "_endTime",
+      "defaultValue": {
+        "kind": "dynamic",
+        "count": 1,
+        "unit": "hours"
+      },
+      "showOnPages": {
+        "kind": "all"
+      }
+    }
+  ],
+  "dataSources": [
+    {
+      "id": "1cf0a025-a210-4cff-93e4-4a808771a4ef",
+      "kind": "kusto-trident",
+      "name": "p5-iot-eventhouse",
+      "clusterUri": "",
+      "databaseArtifactId": "fd03fe25-75e4-4b80-a8e2-8eeaef9fd7d2",
+      "database": "ef9fd7d2-8eea-a8e2-4b80-75e4fd03fe25",
+      "workspace": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  "pages": [
+    {
+      "name": "Page 1",
+      "id": "c1ab6295-e820-437d-b675-9b74d8deb34e"
+    }
+  ],
+  "queries": [
+    {
+      "dataSource": {
+        "kind": "inline",
+        "dataSourceId": "1cf0a025-a210-4cff-93e4-4a808771a4ef"
+      },
+      "text": "// Average temperature per room, last hour.\nenriched_readings(1h)\n| where sensor_type == \"temperature\"\n| summarize temperature = avg(value) by bin(received_at, 10s), room\n| render timechart",
+      "id": "4af9b3b2-160e-4655-b541-42b9e2fd2b45",
+      "usedVariables": []
+    }
+  ],
+  "embeddedApps": []
+}
