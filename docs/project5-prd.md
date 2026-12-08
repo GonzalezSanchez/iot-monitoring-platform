@@ -27,7 +27,7 @@ changes for the gateway or for the consumer that writes to DynamoDB.
 | Eventstream | Receives the events and routes them to the Eventhouse |
 | `raw_sensor_events` | Stores each event unchanged in one `dynamic` column |
 | `sensor_readings` + update policy | Splits each event into typed columns, one row per reading |
-| `dim_asset` | Asset hierarchy in ISA-95 terms: site → area → room → equipment → sensor. One row per room and sensor type, joined on `room_id` + `sensor_type`, so each reading matches exactly one asset row. |
+| `dim_asset` | Asset hierarchy based on ISA-95: site → area → room → equipment. One row per room, joined on `room_id`. |
 | Stored function | For a given time window: removes duplicate readings, joins `dim_asset` and calculates latency |
 | Dashboard | Three tiles: current temperature per room, temperature over time, latency |
 | Alert | One Activator rule: temperature above 30 °C |
