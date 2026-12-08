@@ -39,6 +39,12 @@
         "content": "// Latest readings with their asset context.\nenriched_readings(1h)\n| project received_at, site, area, room, equipment, sensor_type, value, latency_seconds\n| top 20 by received_at desc",
         "title": "check enriched_readings",
         "dataSourceId": "14163b66-6306-4b9a-9af9-fdd98b18ba61"
+      },
+      {
+        "id": "93aff0d9-c234-4cfe-8505-cce209cf3ce9",
+        "content": "// Average temperature per room, last hour.\nenriched_readings(1h)\n| where sensor_type == \"temperature\"\n| summarize temperature = avg(value) by bin(received_at, 10s), room\n| render timechart",
+        "title": "temperature per room",
+        "dataSourceId": "14163b66-6306-4b9a-9af9-fdd98b18ba61"
       }
     ],
     "querysetType": "Embedded"
