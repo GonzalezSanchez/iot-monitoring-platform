@@ -1,0 +1,69 @@
+# Local chain: simulator (on the host) -> gateway -> Redpanda -> forwarder -> Fabric.
+# Uses a local DynamoDB and no project 3b consumer, so no AWS table is touched.
+#
+#   export FABRIC_ENV_FILE=/path/to/project5-fabric.env   # see ../.env.example
+#   docker compose up -d --build
+#   python ../../project3b-iot-gateway/scripts/simulate_device.py --devices 3 --duration 600
+#   docker compose down -v
+name: p5-local
+
+services:
+  redpanda:
+    extends:
+      file: ../../project3b-iot-gateway/docker/docker-compose.yml
+      service: redpanda
+
+  topics-init:
+    extends:
+      file: ../../project3b-iot-gateway/docker/docker-compose.yml
+      service: topics-init
+
+  dynamodb:
+    image: amazon/dynamodb-local:2.5.2
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
+
+  # Creates the device table in the local DynamoDB, then exits.
+  devices-init:
+    build: ../../project3b-iot-gateway
+    environment: &local-aws
+      AWS_ENDPOINT_URL: http://dynamodb:8000
+      AWS_REGION: eu-central-1
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+      DEVICES_TABLE: local-Devices
+    command:
+      - python
+      - -c
+      - |
+        import os, boto3
+        boto3.client("dynamodb", region_name=os.environ["AWS_REGION"]).create_table(
+            TableName=os.environ["DEVICES_TABLE"],
+            KeySchema=[{"AttributeName": "device_id", "KeyType": "HASH"}],
+            AttributeDefinitions=[{"AttributeName": "device_id", "AttributeType": "S"}],
+            BillingMode="PAY_PER_REQUEST",
+        )
+    depends_on:
+      - dynamodb
+
+  gateway:
+    build: ../../project3b-iot-gateway
+    environment:
+      <<: *local-aws
+      KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+      JWT_SECRET: local-development-only-not-a-real-secret
+    ports:
+      - "127.0.0.1:8002:8002"
+    depends_on:
+      topics-init:
+        condition: service_completed_successfully
+      devices-init:
+        condition: service_completed_successfully
+
+  forwarder:
+    build: ..
+    env_file: ${FABRIC_ENV_FILE:?set FABRIC_ENV_FILE to the file with the Fabric settings}
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+    depends_on:
+      topics-init:
+        condition: service_completed_successfully
