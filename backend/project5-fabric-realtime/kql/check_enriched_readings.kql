@@ -1,0 +1,4 @@
+// Latest readings with their asset context.
+enriched_readings(1h)
+| project received_at, site, area, room, equipment, sensor_type, value, latency_seconds
+| top 20 by received_at desc

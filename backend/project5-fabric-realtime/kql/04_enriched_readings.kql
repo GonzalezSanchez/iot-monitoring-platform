@@ -1,0 +1,10 @@
+// Readings without duplicates, with asset context and latency.
+// Example: enriched_readings(1h)
+.create-or-alter function enriched_readings(period: timespan) {
+    sensor_readings
+    | extend ingested_at = ingestion_time()
+    | where received_at > ago(period)
+    | summarize arg_min(ingested_at, *) by message_id, sensor_type
+    | lookup kind=leftouter dim_asset on room_id
+    | extend latency_seconds = (ingested_at - received_at) / 1s
+}
