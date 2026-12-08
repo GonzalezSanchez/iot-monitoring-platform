@@ -27,6 +27,18 @@
         "content": "// Number of events and last event per device, ingested in the last day.\nraw_sensor_events\n| where ingestion_time() > ago(1d)\n| summarize event_count = count(), last_received = max(todatetime(event.received_at)) by device_id = tostring(event.device_id)\n| order by last_received desc",
         "title": "events per device",
         "dataSourceId": "14163b66-6306-4b9a-9af9-fdd98b18ba61"
+      },
+      {
+        "id": "1e826d4f-536b-48ed-a16d-1bd2319b5bd3",
+        "content": "// Asset hierarchy based on ISA-95, one row per room. Names are fictional.\n.set-or-replace dim_asset <|\ndatatable(room_id: string, site: string, area: string, room: string, equipment: string)\n[\n    \"room-sim-0\", \"Demo Site\", \"Production\", \"Mixing Room\",    \"AHU-01\",\n    \"room-sim-1\", \"Demo Site\", \"Production\", \"Packaging Room\", \"AHU-02\",\n    \"room-sim-2\", \"Demo Site\", \"Storage\",    \"Warehouse\",      \"AHU-03\"\n]\n",
+        "title": "setup dim_asset",
+        "dataSourceId": "14163b66-6306-4b9a-9af9-fdd98b18ba61"
+      },
+      {
+        "id": "eed5375a-11f9-4b47-9ff9-49cc7e097f68",
+        "content": "// Expect 3, also after running the setup twice.\ndim_asset\n| count\n\n// Expect no rows: every room_id is unique.\ndim_asset\n| summarize row_count = count() by room_id\n| where row_count > 1",
+        "title": "check dim_asset",
+        "dataSourceId": "14163b66-6306-4b9a-9af9-fdd98b18ba61"
       }
     ],
     "querysetType": "Embedded"

@@ -7,5 +7,6 @@
 ```
 [{"Properties":{"Path":"$"},"column":"event","datatype":""}]
 ```
+.create-merge table dim_asset (room_id:string, site:string, area:string, room:string, equipment:string) 
 .alter table raw_sensor_events policy streamingingestion "{\"IsEnabled\":true,\"HintAllocatedRate\":null,\"NumberOfRowStores\":null,\"SealIntervalLimit\":null,\"SealThresholdBytes\":null,\"UsageTags\":[],\"IsMaintenanceActive\":false}"
 .alter table raw_sensor_events policy ingestionbatching @'{"MaximumBatchingTimeSpan":"00:00:10","MaximumNumberOfItems":500,"MaximumRawDataSizeMB":100,"Origin":0}'
