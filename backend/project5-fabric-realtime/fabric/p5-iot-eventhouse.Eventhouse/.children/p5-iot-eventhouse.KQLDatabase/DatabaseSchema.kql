@@ -8,5 +8,17 @@
 [{"Properties":{"Path":"$"},"column":"event","datatype":""}]
 ```
 .create-merge table dim_asset (room_id:string, site:string, area:string, room:string, equipment:string) 
+.create-merge table sensor_readings (message_id:string, room_id:string, sensor_type:string, value:real, received_at:datetime) 
+.create-or-alter function with (skipvalidation = "true") parse_sensor_events() {
+    raw_sensor_events
+    | mv-expand kind=array reading = event.payload
+    | project
+        message_id = tostring(event.message_id),
+        room_id = tostring(event.location),
+        sensor_type = tostring(reading[0]),
+        value = toreal(reading[1]),
+        received_at = todatetime(event.received_at)
+}
 .alter table raw_sensor_events policy streamingingestion "{\"IsEnabled\":true,\"HintAllocatedRate\":null,\"NumberOfRowStores\":null,\"SealIntervalLimit\":null,\"SealThresholdBytes\":null,\"UsageTags\":[],\"IsMaintenanceActive\":false}"
 .alter table raw_sensor_events policy ingestionbatching @'{"MaximumBatchingTimeSpan":"00:00:10","MaximumNumberOfItems":500,"MaximumRawDataSizeMB":100,"Origin":0}'
+.alter table sensor_readings policy update "[{\"IsEnabled\":true,\"Source\":\"raw_sensor_events\",\"Query\":\"parse_sensor_events()\",\"IsTransactional\":false,\"PropagateIngestionProperties\":false,\"ManagedIdentity\":null}]"

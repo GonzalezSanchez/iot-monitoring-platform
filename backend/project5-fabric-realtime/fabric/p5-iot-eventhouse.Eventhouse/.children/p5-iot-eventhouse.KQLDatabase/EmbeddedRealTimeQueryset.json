@@ -39,6 +39,18 @@
         "content": "// Expect 3, also after running the setup twice.\ndim_asset\n| count\n\n// Expect no rows: every room_id is unique.\ndim_asset\n| summarize row_count = count() by room_id\n| where row_count > 1",
         "title": "check dim_asset",
         "dataSourceId": "14163b66-6306-4b9a-9af9-fdd98b18ba61"
+      },
+      {
+        "id": "86c50c8d-f57b-4fae-a353-448ef0c9c2bc",
+        "content": "// Run the three commands one by one.\n\n// 1. Table: one row per reading.\n.create-merge table sensor_readings (message_id: string, room_id: string, sensor_type: string, value: real, received_at: datetime)\n\n// 2. Function: split each raw event into readings.\n.create-or-alter function parse_sensor_events() {\n    raw_sensor_events\n    | mv-expand kind=array reading = event.payload\n    | project\n        message_id = tostring(event.message_id),\n        room_id = tostring(event.location),\n        sensor_type = tostring(reading[0]),\n        value = toreal(reading[1]),\n        received_at = todatetime(event.received_at)\n}\n\n// 3. Update policy: run the function on every new raw event.\n.alter table sensor_readings policy update @'[{\"IsEnabled\": true, \"Source\": \"raw_sensor_events\", \"Query\": \"parse_sensor_events()\", \"IsTransactional\": false}]'\n",
+        "title": "setup sensor_reading",
+        "dataSourceId": "14163b66-6306-4b9a-9af9-fdd98b18ba61"
+      },
+      {
+        "id": "58d10416-3535-4aa8-8dbe-74f7fabb0d7e",
+        "content": "parse_sensor_events()\n| take 10\n\n.show table sensor_readings policy update\n\nsensor_readings\n| order by received_at desc\n| take 10",
+        "title": "check sensor_readings",
+        "dataSourceId": "14163b66-6306-4b9a-9af9-fdd98b18ba61"
       }
     ],
     "querysetType": "Embedded"
