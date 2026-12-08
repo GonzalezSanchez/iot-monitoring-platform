@@ -19,6 +19,14 @@
         value = toreal(reading[1]),
         received_at = todatetime(event.received_at)
 }
+.create-or-alter function with (skipvalidation = "true") enriched_readings(period:timespan) {
+    sensor_readings
+    | extend ingested_at = ingestion_time()
+    | where received_at > ago(period)
+    | summarize arg_min(ingested_at, *) by message_id, sensor_type
+    | lookup kind=leftouter dim_asset on room_id
+    | extend latency_seconds = (ingested_at - received_at) / 1s
+}
 .alter table raw_sensor_events policy streamingingestion "{\"IsEnabled\":true,\"HintAllocatedRate\":null,\"NumberOfRowStores\":null,\"SealIntervalLimit\":null,\"SealThresholdBytes\":null,\"UsageTags\":[],\"IsMaintenanceActive\":false}"
 .alter table raw_sensor_events policy ingestionbatching @'{"MaximumBatchingTimeSpan":"00:00:10","MaximumNumberOfItems":500,"MaximumRawDataSizeMB":100,"Origin":0}'
 .alter table sensor_readings policy update "[{\"IsEnabled\":true,\"Source\":\"raw_sensor_events\",\"Query\":\"parse_sensor_events()\",\"IsTransactional\":false,\"PropagateIngestionProperties\":false,\"ManagedIdentity\":null}]"

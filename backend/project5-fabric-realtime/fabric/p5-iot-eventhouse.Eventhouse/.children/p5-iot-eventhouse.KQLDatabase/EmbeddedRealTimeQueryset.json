@@ -11,12 +11,6 @@
     ],
     "tabs": [
       {
-        "id": "3ec8340e-439c-4177-9bcd-0815c586a5c3",
-        "content": "// Raw landing table for the events of the project 3b topic `sensor-events`.\n// Run in the KQL database of the Eventhouse. Safe to run again.\n//\n// The whole message lands in one dynamic column: a changed or extra field can\n// never break ingestion, and parsing happens downstream in an update policy.\n//\n// Streaming ingestion keeps the latency in seconds. The batching policy is the\n// fallback for data that still goes through queued ingestion: 10 seconds\n// instead of the default of minutes.\n.execute database script <|\n.create-merge table raw_sensor_events (event: dynamic)\n.create-or-alter table raw_sensor_events ingestion json mapping \"raw_sensor_events_mapping\" '[{\"column\":\"event\",\"Properties\":{\"Path\":\"$\"}}]'\n.alter table raw_sensor_events policy streamingingestion enable\n.alter table raw_sensor_events policy ingestionbatching '{\"MaximumBatchingTimeSpan\":\"00:00:10\",\"MaximumNumberOfItems\":500,\"MaximumRawDataSizeMB\":100}'\n\n\n",
-        "title": "setup raw table",
-        "dataSourceId": "14163b66-6306-4b9a-9af9-fdd98b18ba61"
-      },
-      {
         "id": "73dcc10a-a090-442c-9c05-f729d91d6fe3",
         "content": "// Latest events with the time from gateway (received_at) to ingestion.\nraw_sensor_events\n| extend ingested_at = ingestion_time(), received_at = todatetime(event.received_at)\n| extend latency_seconds = (ingested_at - received_at) / 1s\n| project ingested_at, received_at, latency_seconds, device_id = tostring(event.device_id), location = tostring(event.location), payload = event.payload\n| top 20 by ingested_at desc",
         "title": "latest raw events",
@@ -29,27 +23,21 @@
         "dataSourceId": "14163b66-6306-4b9a-9af9-fdd98b18ba61"
       },
       {
-        "id": "1e826d4f-536b-48ed-a16d-1bd2319b5bd3",
-        "content": "// Asset hierarchy based on ISA-95, one row per room. Names are fictional.\n.set-or-replace dim_asset <|\ndatatable(room_id: string, site: string, area: string, room: string, equipment: string)\n[\n    \"room-sim-0\", \"Demo Site\", \"Production\", \"Mixing Room\",    \"AHU-01\",\n    \"room-sim-1\", \"Demo Site\", \"Production\", \"Packaging Room\", \"AHU-02\",\n    \"room-sim-2\", \"Demo Site\", \"Storage\",    \"Warehouse\",      \"AHU-03\"\n]\n",
-        "title": "setup dim_asset",
-        "dataSourceId": "14163b66-6306-4b9a-9af9-fdd98b18ba61"
-      },
-      {
         "id": "eed5375a-11f9-4b47-9ff9-49cc7e097f68",
         "content": "// Expect 3, also after running the setup twice.\ndim_asset\n| count\n\n// Expect no rows: every room_id is unique.\ndim_asset\n| summarize row_count = count() by room_id\n| where row_count > 1",
         "title": "check dim_asset",
         "dataSourceId": "14163b66-6306-4b9a-9af9-fdd98b18ba61"
       },
       {
-        "id": "86c50c8d-f57b-4fae-a353-448ef0c9c2bc",
-        "content": "// Run the three commands one by one.\n\n// 1. Table: one row per reading.\n.create-merge table sensor_readings (message_id: string, room_id: string, sensor_type: string, value: real, received_at: datetime)\n\n// 2. Function: split each raw event into readings.\n.create-or-alter function parse_sensor_events() {\n    raw_sensor_events\n    | mv-expand kind=array reading = event.payload\n    | project\n        message_id = tostring(event.message_id),\n        room_id = tostring(event.location),\n        sensor_type = tostring(reading[0]),\n        value = toreal(reading[1]),\n        received_at = todatetime(event.received_at)\n}\n\n// 3. Update policy: run the function on every new raw event.\n.alter table sensor_readings policy update @'[{\"IsEnabled\": true, \"Source\": \"raw_sensor_events\", \"Query\": \"parse_sensor_events()\", \"IsTransactional\": false}]'\n",
-        "title": "setup sensor_reading",
-        "dataSourceId": "14163b66-6306-4b9a-9af9-fdd98b18ba61"
-      },
-      {
         "id": "58d10416-3535-4aa8-8dbe-74f7fabb0d7e",
         "content": "parse_sensor_events()\n| take 10\n\n.show table sensor_readings policy update\n\nsensor_readings\n| order by received_at desc\n| take 10",
         "title": "check sensor_readings",
+        "dataSourceId": "14163b66-6306-4b9a-9af9-fdd98b18ba61"
+      },
+      {
+        "id": "f2ae2d05-2c96-4080-9ef2-a151c4cd8282",
+        "content": "// Latest readings with their asset context.\nenriched_readings(1h)\n| project received_at, site, area, room, equipment, sensor_type, value, latency_seconds\n| top 20 by received_at desc",
+        "title": "check enriched_readings",
         "dataSourceId": "14163b66-6306-4b9a-9af9-fdd98b18ba61"
       }
     ],
