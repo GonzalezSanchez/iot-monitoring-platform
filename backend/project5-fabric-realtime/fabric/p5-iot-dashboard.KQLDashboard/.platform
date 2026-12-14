@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "KQLDashboard",
+    "displayName": "p5-iot-dashboard",
+    "description": "p5-iot-dashboard"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "7a200ef0-aa9d-8909-4abb-9dba4e60ef31"
+  }
+}

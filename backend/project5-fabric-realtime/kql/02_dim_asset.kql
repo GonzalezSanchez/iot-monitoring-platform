@@ -1,0 +1,8 @@
+// Asset hierarchy based on ISA-95, one row per room. Names are fictional.
+.set-or-replace dim_asset <|
+datatable(room_id: string, site: string, area: string, room: string, equipment: string)
+[
+    "room-sim-0", "Demo Site", "Production", "Mixing Room",    "AHU-01",
+    "room-sim-1", "Demo Site", "Production", "Packaging Room", "AHU-02",
+    "room-sim-2", "Demo Site", "Storage",    "Warehouse",      "AHU-03"
+]

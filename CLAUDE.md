@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-IoT Monitoring Platform — a portfolio of seven connected projects (serverless + containerised ingestion, two analytics pipelines, an Azure lakehouse, a Kafka device gateway, an AI assistant) sharing one DynamoDB data contract. Live at iot.gonzalezsanchez.dev.
+IoT Monitoring Platform — a portfolio of eight connected projects (serverless + containerised ingestion, two analytics pipelines, an Azure lakehouse, a Kafka device gateway, an AI assistant, a Microsoft Fabric real-time path) sharing one DynamoDB data contract. Live at iot.gonzalezsanchez.dev.
 
 ## Git workflow
 

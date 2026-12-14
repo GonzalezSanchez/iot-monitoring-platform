@@ -1,0 +1,14 @@
+// Raw landing table for the events of the project 3b topic `sensor-events`.
+// Run in the KQL database of the Eventhouse. Safe to run again.
+//
+// The whole message lands in one dynamic column: a changed or extra field can
+// never break ingestion, and parsing happens downstream in an update policy.
+//
+// Streaming ingestion keeps the latency in seconds. The batching policy is the
+// fallback for data that still goes through queued ingestion: 10 seconds
+// instead of the default of minutes.
+.execute database script <|
+.create-merge table raw_sensor_events (event: dynamic)
+.create-or-alter table raw_sensor_events ingestion json mapping "raw_sensor_events_mapping" '[{"column":"event","Properties":{"Path":"$"}}]'
+.alter table raw_sensor_events policy streamingingestion enable
+.alter table raw_sensor_events policy ingestionbatching '{"MaximumBatchingTimeSpan":"00:00:10","MaximumNumberOfItems":500,"MaximumRawDataSizeMB":100}'

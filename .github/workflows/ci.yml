@@ -357,3 +357,27 @@ jobs:
 
       - name: Run tests with coverage
         run: pytest tests/ -v --cov=src --cov-report=term-missing
+
+  test-project5:
+    name: project5 tests
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: backend/project5-fabric-realtime
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Run mypy
+        run: mypy src
+
+      - name: Run tests with coverage
+        run: pytest tests/ -v --cov=src --cov-report=term-missing --cov-fail-under=80

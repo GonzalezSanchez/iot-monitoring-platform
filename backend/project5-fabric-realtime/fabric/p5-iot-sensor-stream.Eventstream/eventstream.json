@@ -1,0 +1,115 @@
+{
+  "sources": [
+    {
+      "id": "50c5caf1-3002-485a-9d4f-4237636dde10",
+      "name": "p5-redpanda-forwarder",
+      "type": "CustomEndpoint",
+      "properties": {}
+    }
+  ],
+  "destinations": [
+    {
+      "id": "e522fd23-5cc5-4193-b705-cbc384323cff",
+      "name": "raw-sensor-events",
+      "type": "Eventhouse",
+      "properties": {
+        "dataIngestionMode": "DirectIngestion",
+        "workspaceId": "00000000-0000-0000-0000-000000000000",
+        "itemId": "ef9fd7d2-8eea-a8e2-4b80-75e4fd03fe25",
+        "tableName": "raw_sensor_events",
+        "connectionName": "raw-sensor-events-conn",
+        "mappingRuleName": "raw_sensor_events_mapping"
+      },
+      "inputNodes": [
+        {
+          "name": "p5-iot-sensor-stream-stream"
+        }
+      ],
+      "inputSchemas": [
+        {
+          "name": "p5-iot-sensor-stream-stream",
+          "schema": {
+            "columns": [
+              {
+                "name": "schema_version",
+                "type": "BigInt",
+                "fields": null,
+                "items": null
+              },
+              {
+                "name": "message_id",
+                "type": "Nvarchar(max)",
+                "fields": null,
+                "items": null
+              },
+              {
+                "name": "device_id",
+                "type": "Nvarchar(max)",
+                "fields": null,
+                "items": null
+              },
+              {
+                "name": "device_type",
+                "type": "Nvarchar(max)",
+                "fields": null,
+                "items": null
+              },
+              {
+                "name": "location",
+                "type": "Nvarchar(max)",
+                "fields": null,
+                "items": null
+              },
+              {
+                "name": "payload",
+                "type": "Record",
+                "fields": [
+                  {
+                    "name": "temperature",
+                    "type": "Float",
+                    "fields": null,
+                    "items": null
+                  },
+                  {
+                    "name": "humidity",
+                    "type": "BigInt",
+                    "fields": null,
+                    "items": null
+                  }
+                ],
+                "items": null
+              },
+              {
+                "name": "timestamp",
+                "type": "DateTime",
+                "fields": null,
+                "items": null
+              },
+              {
+                "name": "received_at",
+                "type": "DateTime",
+                "fields": null,
+                "items": null
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "streams": [
+    {
+      "id": "095d54f4-ab53-4dd4-bc93-894dfb22d14c",
+      "name": "p5-iot-sensor-stream-stream",
+      "type": "DefaultStream",
+      "properties": {},
+      "inputNodes": [
+        {
+          "name": "p5-redpanda-forwarder"
+        }
+      ]
+    }
+  ],
+  "operators": [],
+  "compatibilityLevel": "1.1"
+}
