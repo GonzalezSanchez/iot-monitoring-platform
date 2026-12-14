@@ -14,13 +14,14 @@ The platform ingests sensor data from conference rooms (temperature, humidity, o
 
 ## Architecture
 
-A real IoT system has three distinct layers. This platform covers all three:
+A real IoT system has distinct layers. This platform covers each of them:
 
 | Layer | Responsibility | Project |
 |-------|---------------|---------|
 | **Device layer** | How devices authenticate and send data securely | Project 3 |
 | **Ingestion layer** | How sensor events are processed and stored | Project 1 / 1b |
 | **Analytics layer** | What patterns emerge from the data over time | Project 2a / 2b |
+| **Real-time layer** | What is happening right now, and where | Project 5 |
 | **AI layer** | Natural-language access to the live data via LLM + MCP tools | Project 4 |
 
 Projects 1 and 2 are each implemented twice — deliberately — to demonstrate that the same business logic can be solved with different infrastructure choices.
@@ -228,6 +229,31 @@ Browser chat tab ── POST /ai/chat (SSE) ──► ai-assistant container
 
 ---
 
+### Project 5 — Real-Time Intelligence (Microsoft Fabric)
+
+A real-time path next to the batch pipelines. A Python forwarder streams the sensor events
+of the project 3b gateway to Microsoft Fabric, where each reading is linked to its site,
+area, room and equipment and shown on a dashboard.
+
+**Stack:** Python (`aiokafka`), Redpanda/Kafka, Microsoft Fabric (Eventstream, Eventhouse, Real-Time Dashboard), KQL, Docker
+**Delivery:** at-least-once — an offset is committed only after Fabric acknowledges the event; duplicates are removed in the query
+**Context:** asset table based on the ISA-95 equipment hierarchy, joined at query time
+**CI:** GitHub Actions — mypy + pytest (8 tests, 80% coverage gate)
+**Status:** first version, run on demand with simulated devices; not part of the production deployment
+**Spec:** [docs/project5-prd.md](docs/project5-prd.md)
+
+```
+gateway (3b) → Redpanda → forwarder → Eventstream → Eventhouse (KQL) → Real-Time Dashboard
+```
+
+#### Real-Time Dashboard — temperature per room, simulated devices
+
+![Real-Time Dashboard with temperature per room](docs/screenshots/project5/project5-temperature-per-room.png)
+
+[View project](backend/project5-fabric-realtime/)
+
+---
+
 ### Frontend — React Dashboard
 
 Real-time dashboard for visualising sensor data and room states.
@@ -280,7 +306,7 @@ Faro only initialises when `VITE_FARO_URL` is set (production builds); local dev
 
 ## Operations
 
-Merges to `main` are pulled to the server immediately — `main` is production. All projects run live except 2a, which deploys on-demand.
+Merges to `main` are pulled to the server immediately — `main` is production. All projects run live except 2a, which deploys on-demand, and 5, which is started locally for demos.
 
 | Project | Runs on | Deployment | Monitoring | Schedule |
 |---|---|---|---|---|
@@ -289,7 +315,9 @@ Merges to `main` are pulled to the server immediately — `main` is production. 
 | 2a | AWS Lambda + Step Functions + Aurora Serverless v2 | `terraform apply` / `destroy` | CloudWatch | on-demand — deployed for demos, destroyed after |
 | 2b | Airflow + PostgreSQL (Docker, self-hosted) | `git pull` + `docker compose up -d` | OTel → Grafana Cloud + postgres-exporter | weekly DAG (Mon 02:00) |
 | 2c | Azure Databricks + ADLS Gen2 | `databricks bundle deploy` | Databricks Jobs UI + Azure budget alert | paused — manual runs |
+| 3b | Docker Compose (`redpanda`, `gateway`, `consumer`), self-hosted server | `git pull` + `docker compose up -d` | `/health` + container logs | always-on |
 | 4 | Docker Compose (`ai-assistant` container), self-hosted server | `git pull` + `docker compose up -d` | `/ai/health` + container logs | always-on (rate limited) |
+| 5 | Microsoft Fabric + local Docker Compose | Fabric portal, items synced with Git | — | on-demand (demos) |
 
 **Cost control:** project 2a deploys on-demand and is destroyed after demos; project 2c has a paused schedule with an Azure budget alert (~€8/month idle).
 **Secrets:** all credentials live in `.env` / `.env.prod` on the server only — never committed.
@@ -304,10 +332,11 @@ Merges to `main` are pulled to the server immediately — `main` is production. 
 | AWS | Lambda, API Gateway, DynamoDB, Step Functions, EventBridge, Aurora Serverless v2, S3 data lake | 1, 1b, 2a, 2b |
 | Azure & Databricks | Databricks, Delta Lake, Unity Catalog, dbt-databricks, DABs, ADLS Gen2, Key Vault, Managed Identity | 2c |
 | Data engineering | Airflow, PySpark, ETL design, medallion architecture, WAP pattern, idempotent writes, anomaly detection (threshold + z-score) | 2a, 2b, 2c |
+| Streaming & real-time | Kafka (Redpanda), at-least-once delivery, Microsoft Fabric Real-Time Intelligence (Eventstream, Eventhouse, Real-Time Dashboard), KQL | 3b, 5 |
 | IaC & CI/CD | Terraform, CloudFormation, GitHub Actions, Jenkins (environment promotion), Docker, nginx | all projects |
 | Observability | OpenTelemetry auto-instrumentation, Datadog APM (traces, Watchdog, log-trace correlation), Grafana Cloud, Grafana Faro (RUM, Web Vitals) | 1b, 2b, frontend |
 | LLM & MCP | Claude API (streaming, tool use), MCP server + client, agent loop design, SSE, prompt hygiene, LLM cost/abuse controls | 4 |
-| Testing & quality | pytest + moto, 80%+ coverage, regression tests, mypy, ruff, pre-commit | 1, 1b, 2a, 2b, 2c, 4 |
+| Testing & quality | pytest + moto, 80%+ coverage, regression tests, mypy, ruff, pre-commit | 1, 1b, 2a, 2b, 2c, 3b, 4, 5 |
 | Production deployment | Cloudflare tunnel, self-hosted Docker Compose, Power BI reporting | 1b, 2b, 4 |
 
 ---
@@ -323,7 +352,8 @@ iot-monitoring-platform/
 │   ├── project2b-behavior-analyzer/          # Airflow + PySpark + S3 data lake (live)
 │   ├── project2c-lakehouse-dbt/              # Azure Databricks + dbt Gold layer (live)
 │   ├── project3b-iot-gateway/                 # FastAPI + Kafka device gateway (live)
-│   └── project4-ai-assistant/                # Claude + MCP chat service (live)
+│   ├── project4-ai-assistant/                # Claude + MCP chat service (live)
+│   └── project5-fabric-realtime/             # Microsoft Fabric real-time path (on demand)
 ├── docs/                                      # Project specs and architecture
 ├── frontend/                                  # React dashboard
 ├── .claude/                                   # Claude Code config: reviewer agents, guardrails, hooks
