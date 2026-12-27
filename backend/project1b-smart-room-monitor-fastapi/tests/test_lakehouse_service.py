@@ -59,7 +59,8 @@ def test_get_anomalies_different_limit_is_separate_cache_entry(monkeypatch, serv
     assert calls == [50, 100]  # the second call for limit=50 hit the cache, not the repository
 
 
-def test_get_rooms_exception_is_not_cached(monkeypatch, service):
+def test_get_rooms_exception_is_cached_within_error_ttl(monkeypatch):
+    service = LakehouseService(ttl_seconds=100, error_ttl_seconds=10)
     calls = []
 
     def flaky():
@@ -69,11 +70,49 @@ def test_get_rooms_exception_is_not_cached(monkeypatch, service):
         return [{"room_id": "r1"}]
 
     monkeypatch.setattr(lakehouse_repository, "get_rooms", flaky)
+    clock = {"t": 0.0}
+    monkeypatch.setattr(lakehouse_service_module.time, "monotonic", lambda: clock["t"])
 
     with pytest.raises(RuntimeError):
         service.get_rooms()
+    clock["t"] += 5.0  # still within the 10s error TTL: no new warehouse call
+    with pytest.raises(RuntimeError):
+        service.get_rooms()
+    assert len(calls) == 1
 
-    result = service.get_rooms()
-
-    assert result == [{"room_id": "r1"}]
+    clock["t"] += 5.0  # error TTL expired: retry, succeed, and cache the result
+    assert service.get_rooms() == [{"room_id": "r1"}]
+    assert service.get_rooms() == [{"room_id": "r1"}]
     assert len(calls) == 2
+
+
+def test_rooms_query_matches_dbt_columns(monkeypatch):
+    """dim_rooms has no room_name and dim_buildings calls its name column `name`."""
+    executed = []
+
+    class Cursor:
+        description = []
+
+        def execute(self, sql):
+            executed.append(sql)
+
+        def fetchall(self):
+            return []
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class Conn(Cursor):
+        def cursor(self):
+            return Cursor()
+
+    monkeypatch.setattr(lakehouse_repository, "_connect", lambda: Conn())
+    lakehouse_repository.get_rooms()
+
+    sql = executed[0]
+    assert "r.room_name" not in sql
+    assert "b.building_name" not in sql
+    assert "b.name AS building_name" in sql
