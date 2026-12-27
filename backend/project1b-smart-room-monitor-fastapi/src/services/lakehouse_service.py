@@ -15,7 +15,7 @@ from repositories import lakehouse_repository
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_TTL_SECONDS = 43200  # 12 hours
+DEFAULT_TTL_SECONDS = 604800  # 7 days: Gold only changes when the paused 2c job runs
 # Failures are cached briefly too: without this, every request after a failing
 # query (bad SQL, expired token) hit the warehouse again and kept it running.
 DEFAULT_ERROR_TTL_SECONDS = 600  # 10 minutes
@@ -63,7 +63,7 @@ class LakehouseService:
         # Not under the lock: a slow warehouse call must not block other keys.
         # Known tradeoff: two concurrent requests for the same expired/missing
         # key can both reach the repository (and both wake the warehouse) —
-        # acceptable at a 12h TTL with this site's traffic; not worth a
+        # acceptable at a 7-day TTL with this site's traffic; not worth a
         # per-key in-flight guard unless that changes.
         try:
             value = fetch()
