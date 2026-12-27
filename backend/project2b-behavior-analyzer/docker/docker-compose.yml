@@ -60,7 +60,7 @@ services:
       AIRFLOW__METRICS__STATSD_PORT: "8125"
       AIRFLOW__METRICS__STATSD_PREFIX: airflow
       # Java / Spark
-      JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+      JAVA_HOME: /usr/lib/jvm/java-21-openjdk-amd64
       SPARK_MASTER: local[2]
       # Event log for the spark-history service below — a subdirectory of the
       # existing airflow_logs volume (already writable by this user) rather

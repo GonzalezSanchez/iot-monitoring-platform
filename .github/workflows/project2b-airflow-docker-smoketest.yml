@@ -29,6 +29,7 @@ jobs:
         run: |
           docker run --rm \
             -v "${{ github.workspace }}/backend/project2b-behavior-analyzer/dags:/opt/airflow/dags" \
+            -v "${{ github.workspace }}/backend/project2b-behavior-analyzer/jobs:/opt/airflow/jobs" \
             -w /opt/airflow \
             project2b-airflow-smoketest \
             python -c "import dags.behavior_pipeline"
