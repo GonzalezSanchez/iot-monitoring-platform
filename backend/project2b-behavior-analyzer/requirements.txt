@@ -1,4 +1,4 @@
-apache-airflow==3.3.1
+apache-airflow==3.4.0
 apache-airflow-providers-standard==1.17.0
 pyspark==4.1.1
 psycopg2-binary==2.9.9
@@ -10,5 +10,5 @@ pandas==2.1.4
 dbt-core==1.11.10
 dbt-postgres==1.10.0
 protobuf==6.33.6
-opentelemetry-sdk==1.41.1
-opentelemetry-exporter-otlp-proto-http==1.41.1
+opentelemetry-sdk==1.45.2
+opentelemetry-exporter-otlp-proto-http==1.45.2
