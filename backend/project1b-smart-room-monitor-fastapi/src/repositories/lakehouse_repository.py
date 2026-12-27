@@ -69,10 +69,10 @@ def get_rooms() -> list[dict[str, Any]]:
             cursor.execute(f"""
                 SELECT
                     r.room_id,
-                    r.room_name,
+                    r.room_id AS room_name,  -- dim_rooms has no name column
                     r.floor,
                     r.capacity,
-                    b.building_name,
+                    b.name AS building_name,
                     b.city
                 FROM {CATALOG}.gold.dim_rooms r
                 JOIN {CATALOG}.gold.dim_buildings b ON r.building_id = b.building_id

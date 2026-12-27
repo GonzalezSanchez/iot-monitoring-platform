@@ -16,25 +16,36 @@ from repositories import lakehouse_repository
 logger = logging.getLogger(__name__)
 
 DEFAULT_TTL_SECONDS = 43200  # 12 hours
+# Failures are cached briefly too: without this, every request after a failing
+# query (bad SQL, expired token) hit the warehouse again and kept it running.
+DEFAULT_ERROR_TTL_SECONDS = 600  # 10 minutes
 
 
 class LakehouseService:
     """Thread-safe, in-memory TTL cache in front of lakehouse_repository reads.
 
     One entry per (function, arguments) pair, so e.g. get_anomalies(limit=50) and
-    get_anomalies(limit=100) are cached separately. Errors are never cached: if
-    the repository call raises, the exception propagates and the next call will
-    try again.
+    get_anomalies(limit=100) are cached separately. Errors are cached for a
+    shorter error TTL: within it the same exception is re-raised without
+    calling the repository, after it the next call tries again.
     """
 
-    def __init__(self, ttl_seconds: int | None = None) -> None:
+    def __init__(
+        self, ttl_seconds: int | None = None, error_ttl_seconds: int | None = None
+    ) -> None:
         self.ttl_seconds = (
             ttl_seconds
             if ttl_seconds is not None
             else int(os.getenv("LAKEHOUSE_CACHE_TTL_SECONDS", DEFAULT_TTL_SECONDS))
         )
+        self.error_ttl_seconds = (
+            error_ttl_seconds
+            if error_ttl_seconds is not None
+            else int(os.getenv("LAKEHOUSE_ERROR_CACHE_TTL_SECONDS", DEFAULT_ERROR_TTL_SECONDS))
+        )
         self._lock = threading.Lock()
         self._cache: dict[str, tuple[float, Any]] = {}
+        self._errors: dict[str, tuple[float, Exception]] = {}
 
     def _cached(self, key: str, fetch: Callable[[], Any]) -> Any:
         with self._lock:
@@ -43,16 +54,27 @@ class LakehouseService:
                 cached_at, value = entry
                 if time.monotonic() - cached_at < self.ttl_seconds:
                     return value
+            error = self._errors.get(key)
+            if error is not None:
+                failed_at, exc = error
+                if time.monotonic() - failed_at < self.error_ttl_seconds:
+                    raise exc
 
         # Not under the lock: a slow warehouse call must not block other keys.
         # Known tradeoff: two concurrent requests for the same expired/missing
         # key can both reach the repository (and both wake the warehouse) —
         # acceptable at a 12h TTL with this site's traffic; not worth a
         # per-key in-flight guard unless that changes.
-        value = fetch()
+        try:
+            value = fetch()
+        except Exception as exc:
+            with self._lock:
+                self._errors[key] = (time.monotonic(), exc)
+            raise
 
         with self._lock:
             self._cache[key] = (time.monotonic(), value)
+            self._errors.pop(key, None)
         return value
 
     def get_summary(self) -> dict[str, Any]:
